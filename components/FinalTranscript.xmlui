@@ -316,10 +316,14 @@
       }" />
     <!-- The match's turn changed: land it at the top, the same event-driven
          landing as arriving here (landing, below). Stepping within one turn
-         leaves the row alone; Text scrolls its active mark into view. -->
+         leaves the row alone; Text scrolls its active mark into view. Each
+         landing it starts logs podcast-page: find-land (2026-12-01: turn 50's
+         landing was re-armed about 30 times with no new find step). -->
     <ChangeListener listenTo="{fp().activeRow}"
       onDidChange="() => {
         const k = fp().activeRow;
+        Actions.callApi({ url: window.STUDIO_API + '/podcast/log', method: 'post', invalidates: [],
+                          body: { ev: 'find-land', row: k, pending: landing !== null } });
         if (k &lt; 0) return;
         landing = { target: k, by: 'find', tries: 0 };
         turnsList.scrollToIndex(k);
@@ -429,12 +433,13 @@
         turnsList.scrollToIndex(k);
       }" />
     <!-- The landing is checked when the list reports what's in view, not after
-         a guessed wait. List.scrollToIndex takes no alignment, so a target in
-         range can sit mid-row: once it's drawn, index.html's studioAlignTop
-         aligns its top with the list's top. That's a DOM WORKAROUND waiting on
-         xmlui-org/xmlui#3961 (scrollToIndex align: "start"), retired by
-         reminder-retire-dom-scroll-workarounds. Not in range yet: scroll to it
-         again (at most twice). Each check logs final-transcript-view. -->
+         a guessed wait. scrollToIndex puts the target's top at the list's top
+         (measured 2026-12-01: 15 landings, 0 px off), so there's nothing to
+         correct; the DOM alignment that stood in for xmlui-org/xmlui#3961 is
+         retired (final-transcript-retire-align-top). Its cut-off came from the
+         page scrolling under the App's sticky header before 789760f. Not in
+         range yet: scroll to it again (at most twice). Each check logs
+         final-transcript-view. -->
     <!-- The lists own their scroll (height="*" under the fixed-height root),
          so the header rows and the find bar above stay in view
          (find-in-long-views) and the List virtualizes. This box only bounds
@@ -449,14 +454,13 @@
         if (landing === null) return;
         const l = landing;
         const inView = r.startIndex &lt;= l.target &amp;&amp; l.target &lt;= r.endIndex;
-        const a = inView ? window.studioAlignTop('ft-turn-', l.target) : { found: false, delta: null };
         Actions.callApi({ url: window.STUDIO_API + '/podcast/log', method: 'post', invalidates: [],
-                          body: { ev: 'final-transcript-view', by: l.by, target: l.target, first: r.startIndex, last: r.endIndex, inView: inView, aligned: a.found, delta: a.delta, tries: l.tries } });
-        if (a.found || l.tries >= 2) { landing = null; return; }
+                          body: { ev: 'final-transcript-view', by: l.by, target: l.target, first: r.startIndex, last: r.endIndex, inView: inView, tries: l.tries } });
+        if (inView || l.tries >= 2) { landing = null; return; }
         landing = { target: l.target, by: l.by, tries: l.tries + 1 };
         turnsList.scrollToIndex(l.target);
       }">
-      <HStack automationId="{'ft-turn-' + $item.i}" verticalAlignment="start" gap="$space-4" paddingBottom="$space-4"
+      <HStack verticalAlignment="start" gap="$space-4" paddingBottom="$space-4"
         backgroundColor="{$item.i === cameBack ? '$color-primary-50' : undefined}">
         <!-- The time, then a pencil that opens the Workspace on this turn's
              paragraph (final-transcript-pencil-edit): one line, the row only
