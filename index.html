@@ -267,16 +267,15 @@
         };
       })();
     </script>
-    <!-- XMLUI build: xmlui-org/xmlui main at 57bc5f271
-         (vendor-xmlui-main-57bc5f271): 0.14.28 plus, as merged PRs, #3963
-         (#3941 candidates 1-4, read sets), #3964 (read-scoped rendering
-         behind xmluiConfig.readScopedRendering), #3960 and #3966 (TextArea
-         and Items selection APIs), #3972 (startup churn: layout resolver,
-         useCombinedState memo, shared per-type theme classes) and #3973
-         (bounded _xsLogs, the localStorage xsVerbose opt-in fix). The same
-         features as the previous build, now from main instead of a local
-         merge. 5,407,842 bytes, sha256 14b0021d…13dbb. Previous:
-         2802afdd…d753f (the #3969 bundle Bram vendored in 42854bd9).
+    <!-- XMLUI build: xmlui-org/xmlui main at e0999a80e
+         (vendor-xmlui-main-e0999a80e): 57bc5f271 plus #3978-#3987, among
+         them #3980 (a labelled Switch sizes its wrapper to its content),
+         #3982 (inputs forward focus to onFocus/onBlur), #3984 (the #3971
+         repro spec), #3985 (Main.xmlui.xs functions stay local) and #3986
+         (Scheduler drain race). 5,409,978 bytes, sha256 b307b322…44908.
+         Previous: main at 57bc5f271 (758843c, 5,407,842 bytes,
+         sha256 14b0021d…13dbb), itself after 2802afdd…d753f (the #3969
+         bundle Bram vendored in 42854bd9).
          Revert to /__vendor/xmlui-standalone.umd.js for Bram's copy. -->
     <script src="/vendor/xmlui-standalone.umd.js"></script>
     <!-- xmlui-dnd-list extension (DndItems), Bram's vendored copy; must load after
