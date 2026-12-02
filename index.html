@@ -44,6 +44,9 @@
         return "http://127.0.0.1:8765";
       };
       window.STUDIO_API = window.studioReadApi(true);
+      // Studio is macOS-only for now (#8): on Windows the welcome face
+      // disclaims support instead of offering Get me going.
+      window.studioOnWindows = /win/i.test((navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || '');
     </script>
     <script src="/__shell/dictation.js"></script>
     <script src="/studio-dictation.js"></script>

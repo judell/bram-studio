@@ -695,16 +695,25 @@
        editor. Get me going copies a prompt for the agent in Bram's window;
        the page is the face, the agent is the brains. The Timer probes every
        4 s while the server hasn't answered and stops once it has, so an open
-       editor costs nothing; when it answers the editor takes the face's place. -->
+       editor costs nothing; when it answers the editor takes the face's place.
+       On Windows (window.studioOnWindows, set in index.html) Studio isn't
+       supported yet (#8): the face says so instead of offering Get me going. -->
   <Timer interval="4000" enabled="{serverUp !== true}" onTick="probeServer()" />
   <VStack when="{serverUp === false}" horizontalAlignment="center" gap="1rem" paddingTop="4rem">
     <H1>Bram Studio</H1>
-    <Text>Bram Studio makes screencasts and podcasts from recordings you already have.</Text>
-    <Button label="Get me going" onClick="goGetMeGoing()" />
-    <Timer interval="300" enabled="{staging}" onTick="doorwayTick()" />    <Text when="{copied === 'yes'}">Copied. Now open Bram's window and paste it to the agent.</Text>
-    <VStack when="{copied === 'no'}" horizontalAlignment="center" gap="0.5rem">
-      <Text>Couldn't copy. Select this, copy it, and paste it to the agent in Bram's window:</Text>
-      <Text>Get me going: read docs/get-me-going.md in this repo and follow it.</Text>
+    <VStack when="{window.studioOnWindows}" horizontalAlignment="center" gap="0.5rem">
+      <Text>Bram Studio runs on macOS today.</Text>
+      <Text>On Windows its server doesn't start, and recording isn't available.</Text>
+    </VStack>
+    <VStack when="{!window.studioOnWindows}" horizontalAlignment="center" gap="1rem">
+      <Text>Bram Studio makes screencasts and podcasts from recordings you already have.</Text>
+      <Button label="Get me going" onClick="goGetMeGoing()" />
+      <Timer interval="300" enabled="{staging}" onTick="doorwayTick()" />
+      <Text when="{copied === 'yes'}">Copied. Now open Bram's window and paste it to the agent.</Text>
+      <VStack when="{copied === 'no'}" horizontalAlignment="center" gap="0.5rem">
+        <Text>Couldn't copy. Select this, copy it, and paste it to the agent in Bram's window:</Text>
+        <Text>Get me going: read docs/get-me-going.md in this repo and follow it.</Text>
+      </VStack>
     </VStack>
   </VStack>
   <!-- The server's up but nothing exists yet (a fresh checkout serves with

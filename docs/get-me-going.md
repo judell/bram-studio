@@ -3,6 +3,11 @@
 Playbook for any coding agent with shell access in this repo, when the user
 says "Get me going." The README is the reference; this is the procedure.
 
+**Studio runs on macOS only, for now.** On Windows its server doesn't start
+(Bram can't run `./start.sh` there) and recording isn't available. If you're
+on Windows, tell the user that first and stop; don't start `serve_media.py`
+by hand, which skips `start.sh`'s guards. (#8)
+
 ## 0. Check what's here
 
 Run `./check.sh`. It lists each piece Studio uses as `ok`, `missing` or
