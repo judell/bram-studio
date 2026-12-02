@@ -67,7 +67,8 @@
       try {
         Actions.callApi({ url: window.STUDIO_API + '/projects/meta', method: 'post', invalidates: [],
                           body: { title: metaTitle.value || '', date: metaDate.value || '',
-                                  summary: metaSummary.value || '', showTranscript: !!metaShow.value } });
+                                  summary: metaSummary.value || '', videoBase: metaVideo.value || '',
+                                  showTranscript: !!metaShow.value } });
         toast.success('Metadata saved.');
       } catch (e) {
         toast.error(e.message);
@@ -100,7 +101,7 @@
          project's own project.json, so it travels with the project. -->
     <Theme paddingLeft-summary-ExpandableItem="0">
       <ExpandableItem initiallyExpanded="{false}" iconPosition="start" when="{openProject.loaded}"
-        summary="{'Metadata for ' + (openProject.value ? openProject.value.name : 'this project') + ' · title, date, summary'}">
+        summary="{'Metadata for ' + (openProject.value ? openProject.value.name : 'this project') + ' · title, date, summary, video'}">
         <VStack gap="$space-3">
           <Text variant="secondary" fontSize="$fontSize-sm"
             value="What this recording is. The HTML transcript export shows the title, date and summary; without a title it uses the recording's file name." />
@@ -117,6 +118,17 @@
             <Text value="Summary" width="120px" />
             <TextArea id="metaSummary" width="480px" minRows="4" autoSize="true"
               initialValue="{openProject.value.meta ? openProject.value.meta.summary : ''}" />
+          </HStack>
+          <!-- Video address (html-export-video-address): the folder the HTML
+               export's video is at, its file name added; empty, beside the page. -->
+          <HStack verticalAlignment="start">
+            <Text value="Video address" width="120px" />
+            <VStack gap="$space-1" width="480px">
+              <TextBox id="metaVideo" width="100%" placeholder="e.g. https://jonudell.info/test/"
+                initialValue="{openProject.value.meta ? openProject.value.meta.videoBase : ''}" />
+              <Text variant="secondary" fontSize="$fontSize-sm"
+                value="Where the HTML export finds the final video: a folder's address, with the video's file name added. Empty: the video sits beside the page." />
+            </VStack>
           </HStack>
           <HStack verticalAlignment="center">
             <Text value="" width="120px" />

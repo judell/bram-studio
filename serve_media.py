@@ -648,13 +648,15 @@ def read_project(folder):
         return None
 
 
-META_FIELDS = ("title", "date", "summary")
+META_FIELDS = ("title", "date", "summary", "videoBase")
 
 
 def project_meta(info):
-    # The project's metadata (Settings › Metadata), {title, date, summary},
-    # each a string, '' when unset: what an export says the recording is
-    # (final-transcript-html-export).
+    # The project's metadata (Settings › Metadata), {title, date, summary,
+    # videoBase}, each a string, '' when unset: what an export says the
+    # recording is (final-transcript-html-export). videoBase is the folder
+    # address the HTML export finds its final video at, the file name added
+    # (html-export-video-address); '' means beside the page.
     # showTranscript: whether the HTML transcript opens with its transcript
     # shown. Shown is the default (html-export-shows-transcript-by-default,
     # 2026-11-20); only a saved false hides it, leaving the video and the
@@ -4301,7 +4303,8 @@ def transcript_html(source, snap):
     # and its time, which seeks the video there and plays. On a narrow
     # screen the two stack, the video on top. The video is the final video
     # the version is timed by, by file name (src relative), expected beside
-    # the page. Everything inline; nothing fetched from elsewhere. Turns
+    # the page, or at the project's Video address (videoBase) when one is
+    # set. Everything else inline; nothing fetched from elsewhere. Turns
     # rebuilt from the version's words, as the Final transcript page shows
     # them.
     # The title, date and summary come from the project's metadata (Settings
@@ -4311,7 +4314,13 @@ def transcript_html(source, snap):
     meta = project_meta(read_project(studio_paths.PROJECT))
     title = meta["title"] or os.path.splitext(source)[0]
     video = f"{base}-v{snap['video']}.mp4"
-    lead = (f"<p class=\"date\">{esc(meta['date'])}</p>" if meta["date"] else "") \
+    # Settings › Metadata's Video address, when set, is the folder the video
+    # is at; else the video is expected beside the page (2026-12-01: a page
+    # opened from Downloads showed no video).
+    video_src = urllib.parse.quote(video)
+    if meta["videoBase"]:
+        video_src = meta["videoBase"].rstrip("/") + "/" + video_src
+    lead =(f"<p class=\"date\">{esc(meta['date'])}</p>" if meta["date"] else "") \
         + "".join(f"<p class=\"summary\">{esc(p.strip())}</p>"
                   for p in re.split(r"\n\s*\n", meta["summary"]) if p.strip())
     # Each turn's words (grouped as turns_of groups them: a new turn at each
@@ -4385,7 +4394,7 @@ def transcript_html(source, snap):
         "<section class=\"left\">"
         "<button class=\"toggle\" type=\"button\" aria-pressed=\"false\">Hide transcript</button>"
         f"<h1>{esc(title)}</h1>{lead}"
-        f"<video id=\"video\" controls preload=\"metadata\" src=\"{esc(urllib.parse.quote(video))}\"></video>"
+        f"<video id=\"video\" controls preload=\"metadata\" src=\"{esc(video_src)}\"></video>"
         "</section><div class=\"split\" role=\"separator\" aria-orientation=\"vertical\" "
         "aria-label=\"Resize the video and transcript\" aria-valuemin=\"20\" aria-valuemax=\"80\" "
         "aria-valuenow=\"45\" tabindex=\"0\"></div><section class=\"right\">\n" + "\n".join(rows)
@@ -5316,12 +5325,13 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if self.path == "/projects/delete-open":
             return self.delete_open_project()
         if self.path == "/projects/meta":
-            # POST /projects/meta {title, date, summary}: the open project's
-            # metadata, saved in its project.json (project_meta).
+            # POST /projects/meta {title, date, summary, videoBase,
+            # showTranscript}: the open project's metadata, saved in its
+            # project.json (project_meta).
             body = self.json_body()
             if any(not isinstance(body.get(k, ""), str) for k in META_FIELDS) \
                     or not isinstance(body.get("showTranscript", True), bool):
-                return self.send_json(400, {"error": "expected strings title, date, summary and a boolean showTranscript"})
+                return self.send_json(400, {"error": "expected strings title, date, summary, videoBase and a boolean showTranscript"})
             info = read_project(studio_paths.PROJECT)
             if info is None:
                 return self.send_json(404, {"error": "no open project"})
