@@ -127,7 +127,12 @@
               <TextBox id="metaVideo" width="100%" placeholder="e.g. https://jonudell.info/test/"
                 initialValue="{openProject.value.meta ? openProject.value.meta.videoBase : ''}" />
               <Text variant="secondary" fontSize="$fontSize-sm"
-                value="Where the HTML export finds the final video: a folder's address, with the video's file name added. Empty: the video sits beside the page." />
+                value="Where the HTML export finds the final video: a folder, with the video's file name added. For example:" />
+              <Text variant="secondary" fontSize="$fontSize-sm" value="https://jonudell.info/test/ — on the web, wherever the page is opened" />
+              <Text variant="secondary" fontSize="$fontSize-sm" value="file:///Users/jonudell/Movies/IOH/ — a folder on this Mac, for a page opened from disk here" />
+              <Text variant="secondary" fontSize="$fontSize-sm" value="video/ — a folder named video next to the page" />
+              <Text variant="secondary" fontSize="$fontSize-sm"
+                value="Empty: the video sits next to the page. Write a space in a folder name as %20." />
             </VStack>
           </HStack>
           <HStack verticalAlignment="center">

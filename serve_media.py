@@ -4316,7 +4316,12 @@ def transcript_html(source, snap):
     video = f"{base}-v{snap['video']}.mp4"
     # Settings › Metadata's Video address, when set, is the folder the video
     # is at; else the video is expected beside the page (2026-12-01: a page
-    # opened from Downloads showed no video).
+    # opened from Downloads showed no video). For ioh-2-ioh-final-v2.mp4:
+    #   https://jonudell.info/test/         -> https://jonudell.info/test/ioh-2-ioh-final-v2.mp4
+    #   file:///Users/jonudell/Movies/IOH/  -> that folder on this Mac (a page opened from disk)
+    #   video/                              -> video/ioh-2-ioh-final-v2.mp4, next to the page
+    #   (empty)                             -> ioh-2-ioh-final-v2.mp4, beside the page
+    # The file name is URL-encoded, the folder isn't: write a space as %20.
     video_src = urllib.parse.quote(video)
     if meta["videoBase"]:
         video_src = meta["videoBase"].rstrip("/") + "/" + video_src
