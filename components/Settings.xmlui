@@ -30,7 +30,7 @@
   <DataSource id="speakers" url="{window.STUDIO_API}/query" method="POST" dataType="sql"
     body="{{ sql: 'SELECT id, name, color FROM speakers ORDER BY position, id', params: [] }}" />
   <EventSource url="{window.STUDIO_API}/events"
-    onMessage="(m) => { if (m.changed === 'speakers') speakers.refetch(); }" />
+    onMessage="(m) => { if (m.changed === 'speakers') speakers.refetch(); if (m.changed === 'engines') settings.refetch(); }" />
   <script>
     function saveDefault(location, create) {
       try {
@@ -179,6 +179,15 @@
               onClick="if (speakerOp('add', { name: newSpeaker.value })) newSpeaker.setValue('')" />
           </HStack>
         </VStack>
+      </ExpandableItem>
+    </Theme>
+    <!-- Speech engines: the machine's whisper models, Parakeet, Apple, cut
+         edges and speaker ID, installed from here (SpeechEngines). An install
+         ending refetches settings, so the Transcription model list below
+         offers a new whisper model at once. -->
+    <Theme paddingLeft-summary-ExpandableItem="0">
+      <ExpandableItem initiallyExpanded="{false}" iconPosition="start" summary="Speech engines · transcription and second opinions">
+        <SpeechEngines />
       </ExpandableItem>
     </Theme>
     <!-- Podcast editing: the Podcast page's durations and sizes

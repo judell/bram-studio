@@ -87,8 +87,12 @@ The full map — for answering, not for reciting:
   `~/.local/share/whisper-models/ggml-silero-v5.1.2.bin` (about 0.9 MB, from
   ggml-org/whisper-vad on Hugging Face).
 
-Exact install commands for the podcast pieces are in the README, in "Podcast
-in detail" under **Models**:
+Studio installs the models itself: **Settings › Speech engines** lists each
+one, what it's for and whether it's installed, with **Install** per row and
+**Install recommended** for the lot (large whisper, Parakeet, Apple, cut
+edges, speaker ID). Point the user there first; it needs no terminal. The
+commands below are the manual route, also in the README, in "Podcast in
+detail" under **Models**:
 
 ```sh
 python3 -m venv ~/.local/share/bram-studio/venv

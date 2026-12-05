@@ -1,0 +1,47 @@
+<!-- The speech engines on this machine (speech-engines-install-panel):
+     serve_media.py's GET /engines, one row each with what it is for, its
+     size and whether it's installed, and Install for a missing one.
+     Install recommended queues every recommended one still missing. The
+     engines are machine-wide files, shared by every project. Installs run
+     in the server, one at a time; their progress and ends arrive on
+     /events, which refetch the list. Settings shows it; New project reuses
+     it (new-project-speech-engines). -->
+<Component name="SpeechEngines">
+  <DataSource id="engines" url="{window.STUDIO_API}/engines" />
+  <EventSource url="{window.STUDIO_API}/events"
+    onMessage="(m) => { if (m.engines || m.changed === 'engines') engines.refetch(); }" />
+  <script>
+    function install(names) {
+      try {
+        Actions.callApi({ url: window.STUDIO_API + '/engines/install', method: 'post', invalidates: [],
+                          body: { names } });
+      } catch (e) {
+        toast.error(e.message);
+      }
+      engines.refetch();
+    }
+    function missingRecommended() {
+      return ((engines.value && engines.value.engines) || [])
+        .filter((e) => e.recommended && e.canInstall).map((e) => e.name);
+    }
+  </script>
+  <VStack gap="$space-2" when="{engines.loaded}">
+    <HStack verticalAlignment="center">
+      <Button label="Install recommended" size="sm" variant="outlined"
+        enabled="{missingRecommended().length > 0}"
+        tooltip="Install every recommended engine not on this machine yet, one at a time, in the background"
+        onClick="install(missingRecommended())" />
+      <Text variant="secondary" value="Shared by every project on this machine. You can keep working while they install." />
+    </HStack>
+    <Items data="{engines.value.engines}">
+      <HStack verticalAlignment="center">
+        <Text value="{$item.label}" width="200px" />
+        <Text value="{$item.size}" width="70px" />
+        <Text variant="secondary" value="{$item.use}" width="380px" />
+        <Text value="{$item.statusText}" />
+        <Button when="{$item.canInstall}" label="{$item.status === 'failed' ? 'Try again' : 'Install'}"
+          size="xs" variant="outlined" onClick="install([$item.name])" />
+      </HStack>
+    </Items>
+  </VStack>
+</Component>

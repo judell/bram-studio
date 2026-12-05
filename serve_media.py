@@ -76,6 +76,9 @@ for one, as one Undo step; with no ids, {source, words, times, after} adds words
 times, after word `after`. The engines are the large whisper models on disk and
 Parakeet (NVIDIA's, hear_parakeet.py under sherpa-onnx), which is not whisper-derived,
 and, on macOS 26, Apple's on-device SpeechAnalyzer (hear_apple.swift, compiled on first use).
+GET /engines lists the speech engines (whisper models, Parakeet, Apple, cut edges, speaker ID): what each
+is for and whether it's installed; POST /engines/install {names} installs them in the background, one at a
+time (SPEECH_ENGINES; Settings › Speech engines).
 """
 import collections
 import hashlib
@@ -4653,6 +4656,208 @@ OPINION_ORDER = ("apple", "parakeet")  # fastest first; the whisper models follo
 OPINION_FAILED = {}  # source -> {engine: reason} until that engine succeeds
 
 
+# Speech engines (speech-engines-install-panel): the machine-wide model files
+# the routes above find on disk, with what each is for and how Settings ›
+# Speech engines installs it, so a new machine needn't be set up from the
+# README. GET /engines lists them; POST /engines/install {names} queues
+# installs, one at a time, in the background: progress on /events as
+# {"engines": name, "done", "total"}, then {"changed": "engines"} when one
+# ends. A download lands in a .part file (a tarball unpacks into a .part
+# folder) renamed only when whole, so half an install never counts as one.
+# venv: the engine runs under SPEECH_PYTHON, which start.sh also runs the
+# server with once it exists, so the venv gets Pillow as well.
+HF_WHISPER = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/"
+SHERPA_RELEASES = "https://github.com/k2-fsa/sherpa-onnx/releases/download/"
+SPEECH_VENV = os.path.dirname(os.path.dirname(SPEECH_PYTHON))
+SPEECH_PACKAGES = ("sherpa-onnx", "numpy", "Pillow")
+SPEECH_ENGINES = (
+    {"name": "small.en", "label": "Whisper small.en", "kind": "file", "bytes": 487614201, "recommended": True,
+     "use": "names takes; transcribes when no larger whisper is installed",
+     "url": HF_WHISPER + "ggml-small.en.bin", "path": os.path.join(WHISPER_MODELS, "ggml-small.en.bin")},
+    {"name": "large-v3-turbo", "label": "Whisper large-v3-turbo", "kind": "file", "bytes": 1624555275,
+     "recommended": True, "use": "transcribes podcasts (Studio prefers it)",
+     "url": HF_WHISPER + "ggml-large-v3-turbo.bin", "path": os.path.join(WHISPER_MODELS, "ggml-large-v3-turbo.bin")},
+    {"name": "large-v3", "label": "Whisper large-v3", "kind": "file", "bytes": 3095033483, "recommended": True,
+     "use": "a second opinion in Other readings (slow: about 8 minutes for 48)",
+     "url": HF_WHISPER + "ggml-large-v3.bin", "path": os.path.join(WHISPER_MODELS, "ggml-large-v3.bin")},
+    {"name": "parakeet", "label": "Parakeet", "kind": "tar", "bytes": 487211443, "recommended": True, "venv": True,
+     "use": "a second opinion in Other readings, from an engine that isn't whisper",
+     "url": SHERPA_RELEASES + "asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2", "path": PARAKEET_MODEL},
+    {"name": "apple", "label": "Apple", "kind": "apple", "bytes": 0, "recommended": True,
+     "use": "a second opinion in Other readings, Apple's on-device speech (macOS 26 and later)", "path": APPLE_BIN},
+    {"name": "ctc", "label": "Cut edges", "kind": "tar", "bytes": 76482338, "recommended": True, "venv": True,
+     "use": "places podcast cut edges by the sound, not whisper's times",
+     "url": SHERPA_RELEASES + "asr-models/sherpa-onnx-nemo-ctc-en-conformer-small.tar.bz2", "path": CTC_MODEL},
+    {"name": "speaker", "label": "Speaker ID", "kind": "file", "bytes": 40257283, "recommended": True, "venv": True,
+     "use": "tells speakers apart in the final transcript",
+     "url": SHERPA_RELEASES + "speaker-recongition-models/nemo_en_titanet_small.onnx", "path": SPEAKER_MODEL},
+)
+ENGINE_LOCK = threading.Lock()
+engine_queue = []  # names waiting to install, in order
+engine_job = {}  # the one installing: {"name", "step", "done", "total"}
+ENGINE_FAILED = {}  # name -> reason, until that engine is installed
+
+
+def size_text(n):
+    return f"{n / 1e9:.1f} GB" if n >= 1e9 else f"{round(n / 1e6)} MB"
+
+
+def apple_unavailable():
+    # Why the Apple engine can't run here, or None when it can.
+    if not apple_available(None):
+        if shutil.which("swiftc") is None:
+            return "needs Apple's Command Line Tools: run xcode-select --install in Terminal"
+        return "needs macOS 26 or later"
+    return None
+
+
+def engine_installed(e):
+    if e["kind"] == "apple":
+        return apple_unavailable() is None and os.path.isfile(APPLE_BIN) \
+            and os.path.getmtime(APPLE_BIN) >= os.path.getmtime(APPLE_SRC)
+    return os.path.exists(e["path"]) and (not e.get("venv") or os.path.isfile(SPEECH_PYTHON))
+
+
+def engines_status():
+    # What Settings shows, one row per engine: status is installed, missing,
+    # queued, installing, failed or unavailable; statusText says it in words.
+    with ENGINE_LOCK:
+        job, queued = dict(engine_job), list(engine_queue)
+    rows = []
+    for e in SPEECH_ENGINES:
+        row = {k: e[k] for k in ("name", "label", "use", "recommended")}
+        row["size"] = size_text(e["bytes"]) if e["bytes"] else ""
+        why_not = apple_unavailable() if e["kind"] == "apple" else None
+        if job.get("name") == e["name"]:
+            pct = f" {int(100 * job['done'] / job['total'])}%" if job.get("total") else ""
+            row["status"], row["statusText"] = "installing", job["step"] + pct
+        elif e["name"] in queued:
+            row["status"], row["statusText"] = "queued", "waiting to install"
+        elif engine_installed(e):
+            row["status"], row["statusText"] = "installed", "installed"
+        elif why_not:
+            row["status"], row["statusText"] = "unavailable", why_not
+        elif e["name"] in ENGINE_FAILED:
+            row["status"], row["statusText"] = "failed", "failed: " + ENGINE_FAILED[e["name"]]
+        else:
+            row["status"] = "missing"
+            row["statusText"] = "not installed" + (" (builds on first use)" if e["kind"] == "apple" else "")
+        row["canInstall"] = row["status"] in ("missing", "failed")
+        rows.append(row)
+    return {"engines": rows, "busy": bool(job) or bool(queued)}
+
+
+def engine_progress(name, step, done=0, total=0, _last=[0.0]):
+    # At most once a second (and at each new step), like a transcription's.
+    with ENGINE_LOCK:
+        new_step = engine_job.get("step") != step
+        engine_job.update(name=name, step=step, done=done, total=total)
+    now = time.time()
+    if new_step or now - _last[0] >= 1:
+        _last[0] = now
+        push({"engines": name, "step": step, "done": done, "total": total})
+
+
+def engine_download(name, url, dest):
+    part = dest + ".part"
+    os.makedirs(os.path.dirname(dest), exist_ok=True)
+    with urllib.request.urlopen(url, timeout=60) as r, open(part, "wb") as f:
+        total, done = int(r.headers.get("Content-Length") or 0), 0
+        while chunk := r.read(1 << 20):
+            f.write(chunk)
+            done += len(chunk)
+            engine_progress(name, "downloading", done, total)
+    os.replace(part, dest)
+
+
+def ensure_speech_venv(name):
+    # The venv, and its packages when it can't import them (pip is quick
+    # when they're there already).
+    if not os.path.isfile(SPEECH_PYTHON):
+        engine_progress(name, "making the speech-tools Python")
+        r = subprocess.run([sys.executable, "-m", "venv", SPEECH_VENV], capture_output=True, text=True)
+        if r.returncode:
+            raise RuntimeError("couldn't make the venv: " + (r.stderr.strip().splitlines() or ["?"])[-1])
+    if subprocess.run([SPEECH_PYTHON, "-I", "-c", "import sherpa_onnx, numpy, PIL"],
+                      capture_output=True).returncode:
+        engine_progress(name, "installing " + ", ".join(SPEECH_PACKAGES))
+        r = subprocess.run([SPEECH_PYTHON, "-m", "pip", "install", "-q", *SPEECH_PACKAGES],
+                           capture_output=True, text=True)
+        if r.returncode:
+            raise RuntimeError("pip install failed: " + (r.stderr.strip().splitlines() or ["?"])[-1])
+
+
+def install_engine(e):
+    name = e["name"]
+    if e.get("venv"):
+        ensure_speech_venv(name)
+    if e["kind"] == "apple":
+        engine_progress(name, "building")
+        apple_hear_binary()
+    elif e["kind"] == "file":
+        if not os.path.exists(e["path"]):
+            engine_download(name, e["url"], e["path"])
+    elif e["kind"] == "tar" and not os.path.exists(e["path"]):
+        parent = os.path.dirname(e["path"])
+        tarball = os.path.join(parent, "." + name + ".tar.bz2")
+        unpacked = os.path.join(parent, "." + name + ".part")
+        engine_download(name, e["url"], tarball)
+        engine_progress(name, "unpacking")
+        shutil.rmtree(unpacked, ignore_errors=True)
+        import tarfile
+        with tarfile.open(tarball) as t:
+            t.extractall(unpacked, filter="data")
+        inner = os.path.join(unpacked, os.path.basename(e["path"]))
+        if not os.path.isdir(inner):
+            raise RuntimeError(f"the download has no {os.path.basename(e['path'])} folder")
+        os.replace(inner, e["path"])
+        shutil.rmtree(unpacked, ignore_errors=True)
+        os.remove(tarball)
+
+
+def run_engine_queue():
+    while True:
+        with ENGINE_LOCK:
+            if not engine_queue:
+                engine_job.clear()
+                break
+            name = engine_queue.pop(0)
+            engine_job.clear()
+            engine_job.update(name=name, step="starting", done=0, total=0)
+        e = next(x for x in SPEECH_ENGINES if x["name"] == name)
+        started = time.time()
+        try:
+            install_engine(e)
+            ENGINE_FAILED.pop(name, None)
+            print(f"engine installed name={name} secs={time.time() - started:.0f}", flush=True)
+        except Exception as ex:
+            ENGINE_FAILED[name] = str(ex) or type(ex).__name__
+            print(f"engine install failed name={name} error={ex}", flush=True)
+        with ENGINE_LOCK:
+            engine_job.clear()
+        notify("engines")
+    notify("engines")
+
+
+def queue_engine_installs(names):
+    # Unknown, installed and already-queued names are skipped; returns the names queued.
+    known = {e["name"]: e for e in SPEECH_ENGINES}
+    added = []
+    with ENGINE_LOCK:
+        idle = not engine_job and not engine_queue
+        for n in names:
+            e = known.get(n)
+            if (e and n not in engine_queue and engine_job.get("name") != n and not engine_installed(e)
+                    and not (e["kind"] == "apple" and apple_unavailable())):
+                engine_queue.append(n)
+                added.append(n)
+        if idle and added:
+            engine_job.update(name=engine_queue[0], step="starting", done=0, total=0)
+    if idle and added:
+        threading.Thread(target=run_engine_queue, daemon=True).start()
+    return added
+
+
 def run_opinion(source, engine, prompt, duration):
     # One engine hears the source once, into opinion-<engine>.json beside the
     # transcript. Progress as {"opinion": source, engine, done: false, done_s,
@@ -5155,8 +5360,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     # way out: it creates the first project and restarts the server into it.
     NO_PROJECT_GET = ("/projects", "/sources", "/devices", "/dictation/status",
                       "/dictation/engine", "/narrate/status", "/events", "/trace",
-                      "/identity")
-    NO_PROJECT_POST = ("/projects/new", "/page/health", "/audition/log", "/trace")
+                      "/identity", "/engines")
+    NO_PROJECT_POST = ("/projects/new", "/page/health", "/audition/log", "/trace", "/engines/install")
 
     # The gate every request passes first (server-origin-host-gate): a page
     # from a non-local origin, or a Host that isn't loopback on this
@@ -5196,6 +5401,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return
         if self.path == "/trace":
             return self.send_json(200, {"on": trace_on()})
+        if self.path == "/engines":
+            return self.send_json(200, engines_status())
         if self.path == "/settings":
             return self.send_json(200, {**read_settings(), "podcast": podcast_settings(),
                                         "podcastDefaults": {**{k: v[0] for k, v in PODCAST_SETTINGS.items()}, **PODCAST_WORD_SETTINGS},
@@ -5359,6 +5566,13 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return self.clean_project()
         if self.path == "/settings":
             return self.save_settings()
+        if self.path == "/engines/install":
+            # {names}: queue those speech engines' installs (queue_engine_installs).
+            body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+            names = body.get("names")
+            if not isinstance(names, list):
+                return self.send_json(400, {"error": "names must be a list"})
+            return self.send_json(200, {"queued": queue_engine_installs([str(n) for n in names]), **engines_status()})
         if self.path == "/projects/safekeeping":
             return self.set_safekeeping()
         if self.path == "/projects/copy":

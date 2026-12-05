@@ -179,7 +179,11 @@ podcast.
   how often one is made, the shortest turn, how far a change of speaker may move, and how
   much sample each speaker needs. Each says what you'd notice; to see a change's effect,
   Remake the transcript and Compare.
-- **Models**, in their own venv (Homebrew's Python refuses system-wide installs):
+- **Models:** **Settings › Speech engines** lists every engine (the whisper models,
+  Parakeet, Apple, cut edges, speaker ID), says what each is for and whether it's on this
+  machine, and installs any of them in the background, or all of them with
+  **Install recommended**. By hand, in their own venv (Homebrew's Python refuses
+  system-wide installs):
 
   ```sh
   python3 -m venv ~/.local/share/bram-studio/venv
