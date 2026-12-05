@@ -21,7 +21,7 @@
      scroll-to-follow and on-page labeling were tried and taken out until
      there's a use for them.) -->
 <Component name="Podcast"
-  var.source="{($props.sources || [])[0] || ''}" var.currentId="{null}" var.progress="{null}" var.checkBusy="{false}" var.checkProgress="{null}" var.opinionBusy="{false}" var.opinionProgress="{null}" var.openOther="{null}"
+  var.source="{($props.sources || [])[0] || ''}" var.currentId="{null}" var.progress="{null}" var.checkBusy="{false}" var.checkProgress="{null}" var.opinionBusy="{false}" var.opinionProgress="{null}" var.openOther="{null}" var.otherOpen="{false}"
   var.tagMode="{false}" var.project="{$props.project || ''}" var.openCut="{null}" var.openSample="{null}" var.jumped="{false}" var.view="{$props.view || 'Edit text'}" var.currentPara="{null}" var.videoSeek="{null}" var.rawPlace="{null}" var.samplesHold="{null}"
   var.videoPara="{null}" var.parasSeen="{null}" var.videoPlaying="{false}" var.videoCmd="{null}" var.stopAt="{null}" var.stopFrom="{null}"
   var.findText="{''}" var.findNeedle="{''}" var.findCursor="{0}">
@@ -414,26 +414,30 @@
       Object.keys(f).forEach((k) => parts.push(k + ' failed: ' + f[k]));
       return parts.join(' · ');
     }
-    function otherRows() {
+    // The selected card's readings only (workspace-other-readings-on-open):
+    // listing the whole episode's (708 for ioh) made every re-render take
+    // seconds. With no card selected the summary counts them all and the
+    // panel asks for a card; an episode-wide list can come back if it's
+    // missed (2026-12-04: "2 is simpler for now").
+    function otherAll() {
       const o = opinionList.value;
-      const rows = (o && o.rows) || [];
-      return currentPara === null ? rows : rows.filter((r) => r.para === currentPara);
+      return (o && o.rows) || [];
+    }
+    function otherRows() {
+      return currentPara === null ? [] : otherAll().filter((r) => r.para === currentPara);
     }
     function otherSummary() {
       const o = opinionList.value;
       if (!o || !o.engines || o.engines.length === 0) return 'Other readings';
       const names = o.engines.join(', ');
-      return (currentPara === null ? 'Other readings (' + names + '): ' : 'Other readings in this paragraph (' + names + '): ') + otherRows().length;
+      return currentPara === null
+        ? 'Other readings (' + names + '): ' + otherAll().length
+        : 'Other readings in this paragraph (' + names + '): ' + otherRows().length;
     }
     // Who heard a row: "large-v3", or "2 of 3" when engines agree.
     function heardBy(r) {
       const o = opinionList.value;
       return r.agreed > 1 ? r.agreed + ' of ' + ((o && o.engines) || []).length : r.engines.join(', ');
-    }
-    // A paragraph's opening words, to place a row when no card is selected.
-    function paraOpening(p) {
-      const x = (paras.value || []).find((q) => q.para === p);
-      return x ? x.text.split(' ').slice(0, 6).join(' ') + '…' : '';
     }
     // A row's Use this: its words, one for one, with everything passed in
     // (#3940: no component variables from inside a list). A row with no
@@ -793,16 +797,25 @@
         </ExpandableItem>
         <!-- Other readings: where another model (serve_media.py's
              /transcripts/opinion, large-v3 by default) heard the recording
-             differently, for the selected card or, with none selected, all.
+             differently, for the selected card (with none selected, a count
+             and a request to select one; otherRows).
              Play is the source stretch, half a second either side, through
              the Samples view's audio player; Use this corrects the words one
              for one (/transcripts/correct), or adds them where the text has
-             nothing, Undo takes it back. -->
+             nothing, Undo takes it back.
+             The rows are built only while the panel is open (otherOpen,
+             workspace-other-readings-on-open): collapsed, it still built all
+             of them, 708 for ioh with no card selected, and every parent
+             re-render (a width change, the minute poll of takes and sources)
+             rebuilt them. Inspector, 2026-12-04: Podcast 6,889 components per
+             pass, 2.8-3.5 s. -->
         <ExpandableItem when="{view === 'Edit text' &amp;&amp; transcribed()}" initiallyExpanded="{false}" iconPosition="start" fullWidthSummary="true"
-          summary="{otherSummary()}">
-          <VStack gap="$space-1">
+          summary="{otherSummary()}" onExpandedChange="(v) => otherOpen = v">
+          <VStack when="{otherOpen}" gap="$space-1">
             <Text when="{!!hearNow()}" variant="secondary"
               value="{hearNow().engine + ' is still listening; its readings come when it\'s done'}" />
+            <Text when="{currentPara === null &amp;&amp; otherAll().length > 0}" variant="secondary"
+              value="Select a paragraph to see its readings." />
             <Items data="{otherRows()}">
               <VStack gap="0" paddingBottom="$space-2">
                 <HStack verticalAlignment="center" gap="$space-2" wrapContent="true">
@@ -813,7 +826,6 @@
                     tooltip="{$item.ids.length ? 'Change the text to this reading (Undo takes it back)' : 'Add these words to the text, at the engine\'s times (Undo takes it back)'}"
                     onClick="useReading(source, $item.ids, $item.heard, $item.times, $item.after)" />
                 </HStack>
-                <Text when="{currentPara === null}" variant="secondary" value="{'In “' + paraOpening($item.para) + '”'}" />
                 <Text value="{'Text: ' + ($item.text || '(nothing)')}" />
                 <Text when="{$item.agreed > 1}" variant="strong" value="{'Heard (' + heardBy($item) + '): ' + $item.heard}" />
                 <Text when="{!($item.agreed > 1)}" value="{'Heard (' + heardBy($item) + '): ' + $item.heard}" />
