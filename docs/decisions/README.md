@@ -23,4 +23,7 @@ The history of why is the point.
 
 ## Index
 
+- [2026-12-04 — Studio's server stops when Bram quits](2026-12-04-server-stops-at-quit.md) (not yet adopted)
+- [2026-12-04 — Ask assistant: a header button that shows a message in the assistant's voice](2026-12-04-ask-assistant-in-assistant-voice.md)
+- [2026-12-04 — Other readings lists only the selected paragraph's readings](2026-12-04-other-readings-selected-paragraph.md)
 - [2026-12-04 — Studio runs inside Bram's one window, not in a browser tab](2026-12-04-studio-inside-bram-window.md)
