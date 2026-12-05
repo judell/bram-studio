@@ -5,8 +5,12 @@
 # you allow it on this computer; judell/bram#498). It doesn't use a
 # "server" entry: that would make the server the app's address (Studio's
 # page comes from Bram's own server), fix its port, and stop it when Bram
-# quits. Running this again is harmless: it reuses a running server, or
-# restarts one running older code (Bram doesn't stop it on quit).
+# quits. So today the server outlives Bram: Bram runs launch.stop only when
+# its launch switch goes off, not at quit. That once let a browser tab keep
+# working; Studio now shows inside Bram's window (launch.appFirst), and the
+# server should stop when Bram quits (Jon, 2026-12-04). That waits on a
+# Bram option to run launch.stop at quit. Running this again is harmless:
+# it reuses a running server, or restarts one running older code.
 #
 #   ./start.sh            start it; or say it's running; or, when it's
 #                         running code older than the files on disk and
