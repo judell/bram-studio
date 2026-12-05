@@ -1134,7 +1134,7 @@
                   setSamples(false);
                 " />
             </HStack>
-            <HStack verticalAlignment="center" gap="$space-2">
+            <HStack verticalAlignment="center" gap="$space-2" wrapContent="true">
               <Text variant="secondary" when="{$item.cut > 0}" value="{$item.cut + ' words cut'}" />
               <Text variant="secondary" when="{$item.other > 0}"
                 value="{$item.other + ($item.other === 1 ? ' other reading' : ' other readings')}" />
