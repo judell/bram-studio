@@ -23,6 +23,9 @@
        editor the open project's genre opens in, and the sources its tools
        choose among. -->
   <DataSource id="projects" url="{window.STUDIO_API}/projects" />
+  <!-- The speech engines on this machine (serve_media.py's GET /engines),
+       for New project: refetched as the dialog opens. -->
+  <DataSource id="engineList" url="{window.STUDIO_API}/engines" />
   <!-- Push instead of polling: serve_media.py's GET /events says which list
        changed ({changed: 'takes'|'sources'|'exports'|'projects'})
        and only that one is refetched, plus the Projects page's list, which
@@ -566,6 +569,38 @@
       }
       projects.refetch();
     }
+    // New project's speech engines: every one the genre uses, one checkbox
+    // each. One already installed (or on its way) shows ticked and can't be
+    // changed; one that can't run here says why. ticks holds the boxes
+    // changed since the dialog opened; the rest keep the genre's default
+    // (the engine's defaultFor).
+    function enginesToOffer(list, genre) {
+      return ((list && list.engines) || []).filter((e) => !!genre && e.genres.indexOf(genre) >= 0);
+    }
+    function engineTicked(ticks, e, genre) {
+      if (!e.canInstall) return e.status !== 'unavailable';
+      return ticks[e.name] !== undefined ? ticks[e.name] : e.defaultFor.indexOf(genre) >= 0;
+    }
+    function engineRowLabel(e) {
+      const state = e.status === 'installed' ? 'installed'
+        : e.status === 'unavailable' ? e.statusText
+        : e.status === 'queued' || e.status === 'installing' ? 'installing' : e.size;
+      return e.label + (state ? ' · ' + state : '');
+    }
+    function withTick(ticks, name, on) {
+      const t = Object.assign({}, ticks);
+      t[name] = on;
+      return t;
+    }
+    function tickedEngines(list, genre, ticks) {
+      return enginesToOffer(list, genre).filter((e) => e.canInstall && engineTicked(ticks, e, genre));
+    }
+    function enginesNote(ticked) {
+      const bytes = ticked.reduce((n, e) => n + e.bytes, 0);
+      const size = bytes >= 1e9 ? (bytes / 1e9).toFixed(1) + ' GB' : Math.round(bytes / 1e6) + ' MB';
+      return (ticked.length ? 'To install: ' + size + ', in the background while you work. '
+        : 'Nothing to install. ') + 'Settings › Speech engines manages them later.';
+    }
     function switchProject(path, body, label) {
       try {
         const r = Actions.callApi({ url: window.STUDIO_API + '/projects/' + path, method: 'post', body: body, invalidates: [] });
@@ -620,7 +655,7 @@
   <!-- New project, from the header: a name, its genre (fixed for good: what
          you're making, which sets the editor it opens in) and a first source;
          Create makes the project and opens it (switchProject). -->
-  <ModalDialog id="newProjectDialog" title="New project">
+  <ModalDialog id="newProjectDialog" title="New project" var.engineTicks="{{}}" onOpen="engineTicks = {}">
     <TextBox id="newProjectDialogName" placeholder="Name" width="100%" />
     <Select id="newProjectGenre" placeholder="Genre" width="100%">
       <Option value="screencast" label="Screencast" />
@@ -628,18 +663,48 @@
     </Select>
     <Select id="newProjectSource" data="{sources}" valueField="name" labelField="name"
       placeholder="First source" width="100%" />
+    <!-- Speech engines (new-project-speech-engines): one checkbox per engine
+         the genre uses and this machine lacks, the genre's recommended ones
+         ticked; ⓘ says what each is for (engineInfo). The ticked ones
+         install after Create. They're machine-wide; Settings › Speech
+         engines manages them later. -->
+    <VStack gap="$space-1" when="{enginesToOffer(engineList.value, newProjectGenre.value).length > 0}">
+      <Text variant="strong" value="Speech engines" />
+      <Items data="{enginesToOffer(engineList.value, newProjectGenre.value)}">
+        <HStack verticalAlignment="center" gap="$space-1">
+          <Checkbox label="{engineRowLabel($item)}" labelPosition="end" enabled="{$item.canInstall}"
+            initialValue="{engineTicked(engineTicks, $item, newProjectGenre.value)}"
+            onDidChange="(v) => engineTicks = withTick(engineTicks, $item.name, v)" />
+          <Button icon="info" size="xs" variant="ghost" tooltip="{'What ' + $item.label + ' is for'}"
+            onClick="engineInfo.open($item)" />
+        </HStack>
+      </Items>
+      <Text variant="secondary" width="*"
+        value="{enginesNote(tickedEngines(engineList.value, newProjectGenre.value, engineTicks))}" />
+    </VStack>
     <HStack>
       <Button label="Create"
         enabled="{!!(newProjectDialogName.value || '').trim() &amp;&amp; !!newProjectGenre.value &amp;&amp; !!newProjectSource.value &amp;&amp; !opening}"
         onClick="
           const name = newProjectDialogName.value.trim();
-          if (switchProject('new', { name, genre: newProjectGenre.value, source: newProjectSource.value }, name)) {
+          const engines = tickedEngines(engineList.value, newProjectGenre.value, engineTicks).map((e) => e.name);
+          if (switchProject('new', { name, genre: newProjectGenre.value, source: newProjectSource.value, engines }, name)) {
             newProjectDialogName.setValue('');
             newProjectDialog.close();
           }
         " />
       <Button label="Cancel" variant="ghost" onClick="newProjectDialog.close()" />
     </HStack>
+  </ModalDialog>
+  <!-- A speech engine's ⓘ in New project: what it is and when you'd want
+       it, where it comes from, and its home pages, opened with the engine
+       as $param. Settings › Speech engines has the same (SpeechEngines). -->
+  <ModalDialog id="engineInfo" title="{$param.label + ($param.size ? ' · ' + $param.size : '')}">
+    <Text value="{$param.about}" />
+    <Text variant="secondary" value="{$param.provenance}" />
+    <Items data="{$param.links}">
+      <Link to="{$item.url}" target="_blank" label="{$item.label}" />
+    </Items>
   </ModalDialog>
   <AppHeader when="{serverUp === true}">
     <!-- Clean and minimal: the title (back to the open project's editor),
@@ -684,7 +749,7 @@
                             body: { ev: 'ask-say', outcome: o, reason: window.__sayReason || '' } });
         }" />
       <Button label="New project" variant="outlined" size="sm" enabled="{!opening}" whiteSpace="nowrap"
-        onClick="newProjectDialog.open()" />
+        onClick="engineList.refetch(); newProjectDialog.open()" />
       <!-- Settings, and back: away from the editor the same icon returns to it. -->
       <Button icon="cog" variant="ghost" size="sm"
         tooltip="{['/', '/raw', '/final-video', '/final-transcript', '/manage', '/exports'].includes($pathname) ? 'Settings' : 'Back to the project'}"

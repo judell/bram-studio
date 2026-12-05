@@ -4671,24 +4671,68 @@ SHERPA_RELEASES = "https://github.com/k2-fsa/sherpa-onnx/releases/download/"
 SPEECH_VENV = os.path.dirname(os.path.dirname(SPEECH_PYTHON))
 SPEECH_PACKAGES = ("sherpa-onnx", "numpy", "Pillow")
 SPEECH_ENGINES = (
-    {"name": "small.en", "label": "Whisper small.en", "kind": "file", "bytes": 487614201, "recommended": True,
+    {"name": "small.en", "label": "Whisper small.en", "kind": "file", "bytes": 487614201,
+     "genres": ("podcast", "screencast"), "defaultFor": ("screencast",),
+     "provenance": "OpenAI's Whisper (MIT license), converted by the whisper.cpp project and downloaded from its Hugging Face folder. Studio runs it with whisper-cli, from Homebrew's whisper-cpp.",
+     "links": [{"label": "Model card (OpenAI)", "url": "https://huggingface.co/openai/whisper-small.en"},
+                {"label": "whisper.cpp", "url": "https://github.com/ggml-org/whisper.cpp"}],
+     "about": "Whisper's small English model. Studio names screencast takes from what you say with it, and "
+              "transcribes with it when no larger whisper is installed: quick, but it misses more words. "
+              "A podcast doesn't need it once large-v3-turbo is installed.",
      "use": "names takes; transcribes when no larger whisper is installed",
      "url": HF_WHISPER + "ggml-small.en.bin", "path": os.path.join(WHISPER_MODELS, "ggml-small.en.bin")},
     {"name": "large-v3-turbo", "label": "Whisper large-v3-turbo", "kind": "file", "bytes": 1624555275,
-     "recommended": True, "use": "transcribes podcasts (Studio prefers it)",
+     "defaultFor": ("podcast",), "provenance": "OpenAI's Whisper (MIT license), converted by the whisper.cpp project and downloaded from its Hugging Face folder. Studio runs it with whisper-cli, from Homebrew's whisper-cpp.",
+     "links": [{"label": "Model card (OpenAI)", "url": "https://huggingface.co/openai/whisper-large-v3-turbo"},
+                {"label": "whisper.cpp", "url": "https://github.com/ggml-org/whisper.cpp"}],
+     "about": "Whisper's large model, sped up. Studio transcribes podcasts with it whenever it's installed: "
+              "nearly the full large model's accuracy in a fraction of the time. It keeps the ums and "
+              "stutters, so the editor can cut them. The one engine a podcast really needs.",
+     "use": "transcribes podcasts (Studio prefers it)",
      "url": HF_WHISPER + "ggml-large-v3-turbo.bin", "path": os.path.join(WHISPER_MODELS, "ggml-large-v3-turbo.bin")},
-    {"name": "large-v3", "label": "Whisper large-v3", "kind": "file", "bytes": 3095033483, "recommended": True,
+    {"name": "large-v3", "label": "Whisper large-v3", "kind": "file", "bytes": 3095033483, "defaultFor": (), "provenance": "OpenAI's Whisper (MIT license), converted by the whisper.cpp project and downloaded from its Hugging Face folder. Studio runs it with whisper-cli, from Homebrew's whisper-cpp.",
+     "links": [{"label": "Model card (OpenAI)", "url": "https://huggingface.co/openai/whisper-large-v3"},
+                {"label": "whisper.cpp", "url": "https://github.com/ggml-org/whisper.cpp"}],
+     "about": "Whisper's full large model. Studio doesn't transcribe with it; it gives a second reading in "
+              "Other readings, listing where it hears the recording differently. Slow (about 8 minutes for a "
+              "48-minute recording) and the biggest download, so it's worth it when every word matters.",
      "use": "a second opinion in Other readings (slow: about 8 minutes for 48)",
      "url": HF_WHISPER + "ggml-large-v3.bin", "path": os.path.join(WHISPER_MODELS, "ggml-large-v3.bin")},
-    {"name": "parakeet", "label": "Parakeet", "kind": "tar", "bytes": 487211443, "recommended": True, "venv": True,
+    {"name": "parakeet", "label": "Parakeet", "kind": "tar", "bytes": 487211443, "defaultFor": ("podcast",), "venv": True,
+     "provenance": "NVIDIA's parakeet-tdt-0.6b-v3 (CC-BY-4.0), as the int8 ONNX conversion published by the "
+                   "sherpa-onnx project (k2-fsa), which also runs it.",
+     "links": [{"label": "Model card (NVIDIA)", "url": "https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3"},
+               {"label": "sherpa-onnx", "url": "https://github.com/k2-fsa/sherpa-onnx"}],
+     "about": "NVIDIA's Parakeet, run by a speech-tools Python Studio sets up alongside it. It gives a second "
+              "reading in Other readings from an engine that isn't whisper, so where it disagrees with the "
+              "transcript is worth a look. Quick.",
      "use": "a second opinion in Other readings, from an engine that isn't whisper",
      "url": SHERPA_RELEASES + "asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2", "path": PARAKEET_MODEL},
-    {"name": "apple", "label": "Apple", "kind": "apple", "bytes": 0, "recommended": True,
+    {"name": "apple", "label": "Apple", "kind": "apple", "bytes": 0, "defaultFor": ("podcast",),
+     "provenance": "Apple's SpeechAnalyzer framework, part of macOS 26; its models are Apple's and stay on the "
+                   "Mac. Studio's hear_apple.swift calls it, built with Apple's Command Line Tools.",
+     "links": [{"label": "SpeechAnalyzer (Apple)", "url": "https://developer.apple.com/documentation/speech/speechanalyzer"}],
+     "about": "Apple's on-device speech recognition, in macOS 26 and later. Nothing to download: Studio builds "
+              "a small program that uses it. It gives a second reading in Other readings, independent of "
+              "whisper and Parakeet, and is the quickest of them.",
      "use": "a second opinion in Other readings, Apple's on-device speech (macOS 26 and later)", "path": APPLE_BIN},
-    {"name": "ctc", "label": "Cut edges", "kind": "tar", "bytes": 76482338, "recommended": True, "venv": True,
+    {"name": "ctc", "label": "Cut edges", "kind": "tar", "bytes": 76482338, "defaultFor": ("podcast",), "venv": True,
+     "provenance": "NVIDIA NeMo's stt_en_conformer_ctc_small, as the ONNX conversion published by the "
+                   "sherpa-onnx project (k2-fsa), which also runs it (align.py).",
+     "links": [{"label": "Model (NVIDIA NGC)", "url": "https://catalog.ngc.nvidia.com/orgs/nvidia/teams/nemo/models/stt_en_conformer_ctc_small"},
+               {"label": "sherpa-onnx's NeMo CTC models", "url": "https://k2-fsa.github.io/sherpa/onnx/pretrained_models/offline-ctc/nemo/english.html"}],
+     "about": "A small speech model that places each podcast cut by listening for where words begin and end, "
+              "rather than trusting whisper's word times. Without it, cuts use whisper's times, which can "
+              "clip a word, and Studio flags them.",
      "use": "places podcast cut edges by the sound, not whisper's times",
      "url": SHERPA_RELEASES + "asr-models/sherpa-onnx-nemo-ctc-en-conformer-small.tar.bz2", "path": CTC_MODEL},
-    {"name": "speaker", "label": "Speaker ID", "kind": "file", "bytes": 40257283, "recommended": True, "venv": True,
+    {"name": "speaker", "label": "Speaker ID", "kind": "file", "bytes": 40257283, "defaultFor": ("podcast",), "venv": True,
+     "provenance": "NVIDIA NeMo's TitaNet-Small speaker model, as the ONNX conversion published by the "
+                   "sherpa-onnx project (k2-fsa), which also runs it (voiceprint.py).",
+     "links": [{"label": "Model (NVIDIA NGC)", "url": "https://catalog.ngc.nvidia.com/orgs/nvidia/teams/nemo/models/titanet_small"},
+               {"label": "sherpa-onnx", "url": "https://github.com/k2-fsa/sherpa-onnx"}],
+     "about": "A voice-matching model that tells speakers apart in the final transcript, from samples of each "
+              "voice you give on the Speakers page. Without it, speaker matching is off.",
      "use": "tells speakers apart in the final transcript",
      "url": SHERPA_RELEASES + "speaker-recongition-models/nemo_en_titanet_small.onnx", "path": SPEAKER_MODEL},
 )
@@ -4696,6 +4740,35 @@ ENGINE_LOCK = threading.Lock()
 engine_queue = []  # names waiting to install, in order
 engine_job = {}  # the one installing: {"name", "step", "done", "total"}
 ENGINE_FAILED = {}  # name -> reason, until that engine is installed
+# The queue outlives the server: opening or making a project starts it over
+# (restart), which would otherwise drop an install mid-download. Per
+# checkout, beside projects/.open; resumed at startup (resume_engine_queue).
+ENGINE_QUEUE_FILE = os.path.join(studio_paths.PROJECTS, ".engine-queue.json")
+
+
+def save_engine_queue():
+    # Under ENGINE_LOCK: the installing one first, then those waiting.
+    names = ([engine_job["name"]] if engine_job.get("name") else []) + engine_queue
+    try:
+        if names:
+            os.makedirs(os.path.dirname(ENGINE_QUEUE_FILE), exist_ok=True)
+            with open(ENGINE_QUEUE_FILE, "w") as f:
+                json.dump(names, f)
+        elif os.path.exists(ENGINE_QUEUE_FILE):
+            os.remove(ENGINE_QUEUE_FILE)
+    except OSError as e:
+        print(f"engine queue not saved error={e}", flush=True)
+
+
+def resume_engine_queue():
+    try:
+        with open(ENGINE_QUEUE_FILE) as f:
+            names = json.load(f)
+    except (OSError, ValueError):
+        return
+    if isinstance(names, list) and names:
+        print(f"engine installs resumed names={','.join(map(str, names))}", flush=True)
+        queue_engine_installs([str(n) for n in names])
 
 
 def size_text(n):
@@ -4708,6 +4781,13 @@ def apple_unavailable():
         if shutil.which("swiftc") is None:
             return "needs Apple's Command Line Tools: run xcode-select --install in Terminal"
         return "needs macOS 26 or later"
+    return None
+
+
+def whisper_cli_missing(e):
+    # The whisper models need whisper-cli (Homebrew's whisper-cpp) to run.
+    if e["path"].startswith(WHISPER_MODELS) and shutil.which("whisper-cli") is None:
+        return "needs whisper-cli: run brew install whisper-cpp in Terminal"
     return None
 
 
@@ -4725,9 +4805,12 @@ def engines_status():
         job, queued = dict(engine_job), list(engine_queue)
     rows = []
     for e in SPEECH_ENGINES:
-        row = {k: e[k] for k in ("name", "label", "use", "recommended")}
-        row["size"] = size_text(e["bytes"]) if e["bytes"] else ""
-        why_not = apple_unavailable() if e["kind"] == "apple" else None
+        row = {k: e[k] for k in ("name", "label", "use", "about", "provenance", "links")}
+        row["defaultFor"] = list(e["defaultFor"])  # New project ticks it for these genres
+        row["recommended"] = bool(e["defaultFor"])  # Settings' Install recommended
+        row["genres"] = list(e.get("genres", ("podcast",)))  # the New project dialog offers it for these
+        row["size"], row["bytes"] = (size_text(e["bytes"]) if e["bytes"] else ""), e["bytes"]
+        why_not = apple_unavailable() if e["kind"] == "apple" else whisper_cli_missing(e)
         if job.get("name") == e["name"]:
             pct = f" {int(100 * job['done'] / job['total'])}%" if job.get("total") else ""
             row["status"], row["statusText"] = "installing", job["step"] + pct
@@ -4835,6 +4918,7 @@ def run_engine_queue():
             print(f"engine install failed name={name} error={ex}", flush=True)
         with ENGINE_LOCK:
             engine_job.clear()
+            save_engine_queue()
         notify("engines")
     notify("engines")
 
@@ -4848,11 +4932,12 @@ def queue_engine_installs(names):
         for n in names:
             e = known.get(n)
             if (e and n not in engine_queue and engine_job.get("name") != n and not engine_installed(e)
-                    and not (e["kind"] == "apple" and apple_unavailable())):
+                    and not (e["kind"] == "apple" and apple_unavailable())):  # a model without whisper-cli still installs
                 engine_queue.append(n)
                 added.append(n)
         if idle and added:
             engine_job.update(name=engine_queue[0], step="starting", done=0, total=0)
+        save_engine_queue()
     if idle and added:
         threading.Thread(target=run_engine_queue, daemon=True).start()
     return added
@@ -8560,9 +8645,11 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self.send_json(200, {"slug": slug, "name": name})
 
     def new_project(self):
-        # {name, genre, source}: a new, empty project folder (studio_paths.py),
+        # {name, genre, source, engines}: a new, empty project folder (studio_paths.py),
         # then open it. The folder is named from the name: lowercase, dashes
-        # for the rest.
+        # for the rest. engines: speech engines to install (the dialog's
+        # missing ones for the genre), queued before the restart, which
+        # resumes them (resume_engine_queue).
         body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
         name = str(body.get("name") or "").strip()
         genre, source = body.get("genre"), body.get("source")
@@ -8580,6 +8667,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if why:
             return self.send_json(409, {"error": f"Can't open a new project now: {why}"})
         create_project_folder(folder, name, genre, [source])
+        engines = body.get("engines")
+        if isinstance(engines, list) and engines:
+            queue_engine_installs([str(n) for n in engines])
         self.open_project(slug)
 
     def add_project_source(self):
@@ -8707,5 +8797,6 @@ with sqlite3.connect(DB) as _db:
     # A transcript still 'running' was cut off by the server stopping.
     _db.execute("UPDATE transcripts SET status = 'failed: the server stopped while it ran' WHERE status = 'running'")
 backfill_studio_files()
+resume_engine_queue()  # installs a restart cut off (speech engines)
 threading.Thread(target=watch_changes, daemon=True).start()
 serve()
