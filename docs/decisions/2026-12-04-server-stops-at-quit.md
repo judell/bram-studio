@@ -1,6 +1,6 @@
 # Studio's server stops when Bram quits
 
-Status: decided 2026-12-04, **not yet adopted** · revisit when something needs Studio's server while Bram is closed
+Status: decided and adopted 2026-12-04 · revisit when something needs Studio's server while Bram is closed
 
 **Question:** Studio now runs inside Bram's window (see
 [Studio runs inside Bram's one window](2026-12-04-studio-inside-bram-window.md)).
@@ -11,11 +11,13 @@ outliving Bram?
 Jon, approving the `start.sh` header in `d8c9238` (dictated; "RAM" is Bram):
 "I think it should stop, so I think we will need that option on RAM."
 
-**Not adopted yet.** Bram has the option (`119c96ef`, "A repo can have its
-stop command run when Bram quits: launch.stopAtQuit"), but Studio's
-`.bram.json` doesn't set it. Studio's part is `"stopAtQuit": true` under
-`launch`, beside the existing `"stop": "./start.sh --stop"`, plus a new
-`start.sh` header, which still says the server outlives Bram.
+**Adopted.** Bram has the option from `119c96ef` ("A repo can have its stop
+command run when Bram quits: launch.stopAtQuit"). Studio's `.bram.json` sets
+`"stopAtQuit": true` under `launch`, beside `"stop": "./start.sh --stop"`,
+and `start.sh`'s header says so (item `adopt-launch-stop-at-quit`, the commit
+after this note's first version). As Bram quits it runs the stop once and
+waits at most 5 s. A stop that exits non-zero or hangs is logged to
+`launch-run.log` and left alone, and the next launch reuses the server.
 
 **Evidence:**
 
@@ -34,5 +36,6 @@ stop command run when Bram quits: launch.stopAtQuit"), but Studio's
 
 **Revisit when:** something needs Studio's server while Bram is closed: a
 browser-only user, or a long render or export that should outlast Bram.
-`./start.sh --stop` already refuses while a narration, render or export is
-running. Whether Bram's quit waits for that refusal is untested.
+A render already survives a quit: `./start.sh --stop` refuses (exit 1) while
+a narration, render or export is under way, and Bram then leaves the server
+running.

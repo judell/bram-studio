@@ -5,12 +5,13 @@
 # you allow it on this computer; judell/bram#498). It doesn't use a
 # "server" entry: that would make the server the app's address (Studio's
 # page comes from Bram's own server), fix its port, and stop it when Bram
-# quits. So today the server outlives Bram: Bram runs launch.stop only when
-# its launch switch goes off, not at quit. That once let a browser tab keep
-# working; Studio now shows inside Bram's window (launch.appFirst), and the
-# server should stop when Bram quits (Jon, 2026-12-04). That waits on a
-# Bram option to run launch.stop at quit. Running this again is harmless:
-# it reuses a running server, or restarts one running older code.
+# quits. Instead the server stops with Bram through launch.stopAtQuit
+# (Bram 119c96ef and later): as Bram quits it runs ./start.sh --stop, which
+# refuses while a narration, render or export is under way, so then the
+# server keeps running and the next launch reuses it. An older Bram leaves
+# it running. (docs/decisions/2026-12-04-server-stops-at-quit.md.) Running
+# this again is harmless: it reuses a running server, or restarts one
+# running older code.
 #
 #   ./start.sh            start it; or say it's running; or, when it's
 #                         running code older than the files on disk and
@@ -18,9 +19,9 @@
 #   ./start.sh --restart  stop it and start it again, unless a narration,
 #                         render or export is under way
 #   ./start.sh --stop     stop it, with the same exception; says so when
-#                         it isn't running. Bram runs this when its
-#                         Settings › Companion App launch switch goes off
-#                         (.bram.json "launch": {"stop": …}).
+#                         it isn't running. Bram runs this as it quits
+#                         ("stopAtQuit") and when its Settings › Companion
+#                         App launch switch goes off ("stop").
 #
 # Each checkout's server has its own port: 8765, or the next free one when
 # another checkout's Studio holds it (per-checkout-server-port). The server
@@ -142,7 +143,8 @@ stop_server() {
 if [ "$1" != "--restart" ] && [ "$1" != "--stop" ]; then
   # Running already. A server running older code than the files on disk
   # (after a pull, say) is restarted, so a Bram launch, which runs this
-  # script, loads the new code; Bram never stops the server on quit
+  # script, loads the new code. Still needed with stopAtQuit: an older Bram,
+  # or a stop refused mid-render, leaves the server up across a quit
   # (start-sh-restarts-stale-server). Never while something is under way.
   f=$(stale)
   if [ -z "$f" ]; then
