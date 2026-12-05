@@ -1,4 +1,4 @@
-<App name="Bram Studio" layout="horizontal-sticky" var.scenesSource="" var.playing="" var.scene="{null}" var.sourceAspect="{undefined}" var.savedKey="" var.dismissedUndo="" var.noteBuffer="" var.dictating="" var.noteEdited="{false}" var.audition="{null}" var.capClip="{[0, 1]}" var.capSeed="{[0, 1]}" var.srcDur="{0}" var.clipBusy="{false}" var.renamingTake="{null}" var.renameDraft="" var.opening="" var.copyingProject="" var.editingSafe="" var.safeDrafts="{{}}" var.renamingProject="" var.projectDraft="" var.serverUp="{null}" var.copied="" var.staging="{false}" var.workspacePara="{null}"
+<App name="Bram Studio" layout="horizontal-sticky" var.scenesSource="" var.playing="" var.scene="{null}" var.sourceAspect="{undefined}" var.savedKey="" var.dismissedUndo="" var.noteBuffer="" var.dictating="" var.noteEdited="{false}" var.audition="{null}" var.capClip="{[0, 1]}" var.capSeed="{[0, 1]}" var.srcDur="{0}" var.clipBusy="{false}" var.renamingTake="{null}" var.renameDraft="" var.opening="" var.copyingProject="" var.editingSafe="" var.safeDrafts="{{}}" var.renamingProject="" var.projectDraft="" var.serverUp="{null}" var.copied="" var.staging="{false}" var.asking="{false}" var.workspacePara="{null}"
   onReady="probeServer()"
   onError="(error, event) => { if (serverUp !== true || (projects.loaded &amp;&amp; projects.value &amp;&amp; !projects.value.open)) event.preventDefault(); }">
   <!-- A header band over the main area and no nav: the open project decides
@@ -649,8 +649,10 @@
     <HStack verticalAlignment="center" width="100%">
       <Link to="/"><H3>Bram Studio</H3></Link>
       <!-- The open project, as a picker on every page, each labeled with its
-           genre: choosing one opens it (switchProject). -->
-      <Select when="{!!projects.value}" width="420px"
+           genre: choosing one opens it (switchProject). Beside Bram's agent
+           pane the header is narrow and can't grow a second row (its height
+           is fixed), so the picker gives way: up to 260 px, down to 120. -->
+      <Select when="{!!projects.value}" width="*" maxWidth="260px" minWidth="120px"
         data="{(projects.value ? projects.value.projects : []).map((p) => ({ label: p.name + (p.genre ? ' · ' + p.genre : ''), value: p.slug }))}"
         initialValue="{projects.value ? projects.value.open : ''}" enabled="{!opening}"
         onDidChange="(v) => {
@@ -659,7 +661,29 @@
         }" />
       <Spinner when="{!!opening}" />
       <SpaceFiller />
-      <Button label="New project" variant="outlined" size="sm" enabled="{!opening}"
+      <!-- Ask assistant (studio-ask-assistant-button): with launch.appFirst
+           Bram's agent pane starts hidden. This brings it back with the "ask"
+           message (.bram.json "messages", docs/ask-message.md) shown in the
+           assistant's voice above an empty message box; nothing is sent
+           (window.studioSay in index.html, Bram's BramDoorway.say). Not
+           AskAgent, which stages the user's words. If Bram doesn't answer, a
+           question opener goes to the clipboard. The Timer reads the outcome
+           while one is pending, as doorwayTick does, and logs each ask.
+           whiteSpace="nowrap" here and on New project: a label that can't
+           wrap can't be squeezed, so the picker gives way instead. -->
+      <Button label="Ask assistant" variant="outlined" size="sm" whiteSpace="nowrap" enabled="{!asking}"
+        onClick="window.studioSay('ask', 'Question about Bram Studio: '); asking = true;" />
+      <Timer interval="300" enabled="{asking}"
+        onTick="() => {
+          const o = window.__sayOutcome;
+          if (o === 'pending') return;
+          asking = false;
+          if (o === 'copied') toast('Bram didn\'t answer. A question opener is on your clipboard: paste it into Bram.');
+          else if (o !== 'ok') toast.error('Bram didn\'t answer, and the clipboard refused too.');
+          Actions.callApi({ url: window.STUDIO_API + '/podcast/log', method: 'post', invalidates: [],
+                            body: { ev: 'ask-say', outcome: o, reason: window.__sayReason || '' } });
+        }" />
+      <Button label="New project" variant="outlined" size="sm" enabled="{!opening}" whiteSpace="nowrap"
         onClick="newProjectDialog.open()" />
       <!-- Settings, and back: away from the editor the same icon returns to it. -->
       <Button icon="cog" variant="ghost" size="sm"

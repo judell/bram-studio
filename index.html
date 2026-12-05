@@ -80,6 +80,31 @@
           );
         } catch (e) { window.__doorwayOutcome = "rejected"; window.__doorwayReason = "error"; }
       };
+      // studioSay(name, fallback): Bram shows a repo-declared message
+      // (.bram.json "messages") in the assistant's voice, bringing its pane
+      // back if hidden; nothing is sent (BramDoorway.say, Bram's
+      // doorway-say-in-assistant-voice). If Bram doesn't answer, fallback
+      // goes to the clipboard. __sayOutcome: pending, ok, copied, or failed;
+      // __sayReason says why say was refused. Main.xmlui's Ask assistant
+      // Timer reads them, as with studioDoorway.
+      window.studioSay = function (name, fallback) {
+        window.__sayOutcome = "pending";
+        window.__sayReason = "";
+        function copy(reason) {
+          window.__sayReason = reason;
+          try {
+            window.navigator.clipboard.writeText(fallback || "").then(
+              function () { window.__sayOutcome = "copied"; },
+              function () { window.__sayOutcome = "failed"; });
+          } catch (e) { window.__sayOutcome = "failed"; }
+        }
+        try {
+          if (!window.BramDoorway || !window.BramDoorway.say) { copy("no-say"); return; }
+          window.BramDoorway.say(name).then(
+            function () { window.__sayOutcome = "ok"; },
+            function (e) { copy((e && e.reason) || "error"); });
+        } catch (e) { copy("error"); }
+      };
     </script>
     <!-- Find in the long views (find-in-long-views). The Final transcript,
          Workspace and Raw transcript lists draw only the rows near the

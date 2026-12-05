@@ -4,5 +4,6 @@
   "prompts": { "get-me-going": { "file": "docs/get-me-going-prompt.md" },
                "annotate": { "file": "docs/annotate-prompt.md", "context": true },
                "annotate-batch": { "file": "docs/annotate-batch-prompt.md", "context": true },
-               "annotate-refine": { "file": "docs/annotate-refine-prompt.md", "context": true } }
+               "annotate-refine": { "file": "docs/annotate-refine-prompt.md", "context": true } },
+  "messages": { "ask": { "file": "docs/ask-message.md" } }
 }
