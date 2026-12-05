@@ -77,8 +77,8 @@ bram
 - `bram` starts Bram there. If its window asks **Which agent do you use?**, click
   **Claude** or **Codex**, whichever you use.
 
-**Hand it to the assistant.** Bram Studio opens in your browser. Click **Get me going**:
-Bram's window comes forward with a message ready, and you press Return. The assistant
+**Hand it to the assistant.** Bram Studio opens in Bram's window. Click **Get me going**:
+the assistant's pane opens beside it with a message ready, and you press Return. The assistant
 takes it from there. It checks your Mac, installs what's missing with you (it asks first,
 and tells you when and where to type your Mac password), and helps you start your first
 podcast.
