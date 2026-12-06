@@ -14,7 +14,8 @@ are on another computer, nothing here tells me how to reconstruct. that
 should happen at New Project time with settings that enable it to also
 happen midstream."
 
-**Evidence:**
+<details>
+<summary><b>Evidence</b></summary>
 
 - `36279b2`: `SPEECH_ENGINES` in `serve_media.py` names each engine, what
   it's for, its size and how to install it. `GET /engines` lists their
@@ -24,8 +25,10 @@ happen midstream."
 - `e819b4a`: New project's engine step. Opening or making a project
   restarts the server, so the install queue is saved to
   `projects/.engine-queue.json` and resumed at startup.
+</details>
 
-**Alternatives:**
+<details>
+<summary><b>Alternatives</b></summary>
 
 - **Set them up by hand from the README.** This left a new machine with no
   way to rebuild the setup another machine had. The README stays as the
@@ -34,3 +37,7 @@ happen midstream."
   a per-project setting would suggest a separation that doesn't exist. This
   was the agent's reasoning when the work was handed over; Jon didn't rule
   on it in his own words.
+</details>
+
+**Revisit when:** a project needs a different version of an engine than
+another project uses.
