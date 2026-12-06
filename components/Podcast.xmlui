@@ -21,7 +21,7 @@
      scroll-to-follow and on-page labeling were tried and taken out until
      there's a use for them.) -->
 <Component name="Podcast"
-  var.source="{($props.sources || [])[0] || ''}" var.currentId="{null}" var.progress="{null}" var.checkBusy="{false}" var.checkProgress="{null}" var.opinionBusy="{false}" var.opinionProgress="{null}" var.openOther="{null}" var.otherOpen="{false}"
+  var.source="{($props.sources || [])[0] || ''}" var.currentId="{null}" var.progress="{null}" var.checkBusy="{false}" var.checkProgress="{null}" var.opinionBusy="{false}" var.opinionProgress="{null}"
   var.tagMode="{false}" var.project="{$props.project || ''}" var.openCut="{null}" var.openSample="{null}" var.jumped="{false}" var.view="{$props.view || 'Edit text'}" var.currentPara="{null}" var.videoSeek="{null}" var.rawPlace="{null}" var.samplesHold="{null}"
   var.videoPara="{null}" var.parasSeen="{null}" var.videoPlaying="{false}" var.videoCmd="{null}" var.stopAt="{null}" var.stopFrom="{null}"
   var.findText="{''}" var.findNeedle="{''}" var.findCursor="{0}">
@@ -77,9 +77,10 @@
       if (m.transcribing) { if (m.transcribing === source) progress = m; }
       else if (m.changed === 'transcripts') { progress = null; transcript.refetch(); segments.refetch(); textDoc.refetch(); cutList.refetch(); }
       else if (m.changed === 'speakers') { segments.refetch(); speakerStats.refetch(); paras.refetch(); }
+      else if (m.changed === 'readings') { paras.refetch(); }
       else if (m.changed === 'words') { textDoc.refetch(); cutList.refetch(); paras.refetch(); speakerStats.refetch(); opinionList.refetch(); if (tagMode) samples.refetch(); }
       else if (m.samplesChecked) { if (m.samplesChecked === source &amp;&amp; tagMode) samples.refetch(); }
-      else if (m.opinion) { if (m.opinion === source) { opinionBusy = !m.done &amp;&amp; !m.failed || (m.queued &amp;&amp; m.queued.length > 0); opinionProgress = m.done || m.failed ? null : m; if (m.done || m.failed) opinionList.refetch(); } }
+      else if (m.opinion) { if (m.opinion === source) { opinionBusy = !m.done &amp;&amp; !m.failed || (m.queued &amp;&amp; m.queued.length > 0); opinionProgress = m.done || m.failed ? null : m; if (m.done || m.failed) { opinionList.refetch(); paras.refetch(); } } }
       else if (m.checking) { if (m.checking === source) { checkBusy = !m.done; checkProgress = m.done ? null : m; } }
     }" />
 
@@ -143,6 +144,7 @@
         if (r.ignored) toast(r.ignored + (r.ignored === 1 ? ' typed word has' : ' typed words have')
                              + ' no audio, so ' + (r.ignored === 1 ? 'it was' : 'they were') + ' left out.');
       } catch (e) {
+        post('/podcast/log', { ev: 'text-change-error', path, message: String((e && e.message) || e) });
         toast.error(e.message);
       }
     }
@@ -442,38 +444,6 @@
       Object.keys(f).forEach((k) => parts.push(k + ' failed: ' + f[k]));
       return parts.join(' · ');
     }
-    // The selected card's readings only (workspace-other-readings-on-open):
-    // listing the whole episode's (708 for ioh) made every re-render take
-    // seconds. With no card selected the summary counts them all and the
-    // panel asks for a card; an episode-wide list can come back if it's
-    // missed (2026-12-04: "2 is simpler for now").
-    function otherAll() {
-      const o = opinionList.value;
-      return (o && o.rows) || [];
-    }
-    function otherRows() {
-      return currentPara === null ? [] : otherAll().filter((r) => r.para === currentPara);
-    }
-    function otherSummary() {
-      const o = opinionList.value;
-      if (!o || !o.engines || o.engines.length === 0) return 'Other readings';
-      const names = o.engines.join(', ');
-      return currentPara === null
-        ? 'Other readings (' + names + '): ' + otherAll().length
-        : 'Other readings in this paragraph (' + names + '): ' + otherRows().length;
-    }
-    // Who heard a row: "large-v3", or "2 of 3" when engines agree.
-    function heardBy(r) {
-      const o = opinionList.value;
-      return r.agreed > 1 ? r.agreed + ' of ' + ((o && o.engines) || []).length : r.engines.join(', ');
-    }
-    // A row's Use this: its words, one for one, with everything passed in
-    // (#3940: no component variables from inside a list). A row with no
-    // text has times for its words instead, and the word they follow: they
-    // are added there.
-    function useReading(src, ids, words, times, after) {
-      textChange('/transcripts/correct', { source: src, ids, words: words.split(' '), times, after });
-    }
     function playFrom(t) {
       speakerPlayer.seek(t);
       speakerPlayer.play();
@@ -495,6 +465,11 @@
         const n = Number($props.para);
         const k = paras.value.findIndex((p) => p.para === n);
         if (k &lt; 0) return;
+        // Already the selection: this page's own click, emitted (paraChange)
+        // and handed back by Main as para. Not an arrival, so no scroll
+        // (2026-12-05: the click that selected a card scrolled it to the
+        // top of the window, which Jon found jarring).
+        if (currentPara === n) { jumped = true; return; }
         // The selection first, then jumped: with jumped set first the left
         // pane saw an arrival over and nothing selected, and mounted the
         // original recording for a moment (workspace-video-steady: the
@@ -826,46 +801,6 @@
                 value="{'⚠ Heard: “' + $item.check.heard + '” where the text keeps “' + $item.check.kept + '”'}" />
             </VStack>
           </Items>
-        </ExpandableItem>
-        <!-- Other readings: where another model (serve_media.py's
-             /transcripts/opinion, large-v3 by default) heard the recording
-             differently, for the selected card (with none selected, a count
-             and a request to select one; otherRows).
-             Play is the source stretch, half a second either side, through
-             the Samples view's audio player; Use this corrects the words one
-             for one (/transcripts/correct), or adds them where the text has
-             nothing, Undo takes it back.
-             The rows are built only while the panel is open (otherOpen,
-             workspace-other-readings-on-open): collapsed, it still built all
-             of them, 708 for ioh with no card selected, and every parent
-             re-render (a width change, the minute poll of takes and sources)
-             rebuilt them. Inspector, 2026-12-04: Podcast 6,889 components per
-             pass, 2.8-3.5 s. -->
-        <ExpandableItem when="{view === 'Edit text' &amp;&amp; transcribed()}" initiallyExpanded="{false}" iconPosition="start" fullWidthSummary="true"
-          summary="{otherSummary()}" onExpandedChange="(v) => otherOpen = v">
-          <VStack when="{otherOpen}" gap="$space-1">
-            <Text when="{!!hearNow()}" variant="secondary"
-              value="{hearNow().engine + ' is still listening; its readings come when it\'s done'}" />
-            <Text when="{currentPara === null &amp;&amp; otherAll().length > 0}" variant="secondary"
-              value="Select a paragraph to see its readings." />
-            <Items data="{otherRows()}">
-              <VStack gap="0" paddingBottom="$space-2">
-                <HStack verticalAlignment="center" gap="$space-2" wrapContent="true">
-                  <Text width="50px" variant="secondary" value="{stamp($item.t0)}" />
-                  <Button size="xs" variant="ghost" label="{openOther === $item.t0 + '-' + $item.heard ? 'Close' : 'Play'}"
-                    onClick="openOther = openOther === $item.t0 + '-' + $item.heard ? null : $item.t0 + '-' + $item.heard" />
-                  <Button when="{$item.swap}" size="xs" variant="ghost" label="Use this"
-                    tooltip="{$item.ids.length ? 'Change the text to this reading (Undo takes it back)' : 'Add these words to the text, at the engine\'s times (Undo takes it back)'}"
-                    onClick="useReading(source, $item.ids, $item.heard, $item.times, $item.after)" />
-                </HStack>
-                <Text value="{'Text: ' + ($item.text || '(nothing)')}" />
-                <Text when="{$item.agreed > 1}" variant="strong" value="{'Heard (' + heardBy($item) + '): ' + $item.heard}" />
-                <Text when="{!($item.agreed > 1)}" value="{'Heard (' + heardBy($item) + '): ' + $item.heard}" />
-                <MediaPlayer when="{openOther === $item.t0 + '-' + $item.heard}" kind="audio" autoPlay="true" width="100%"
-                  src="{sampleAudio(Math.max(0, $item.t0 - 0.5), $item.t1 + 0.5)}" />
-              </VStack>
-            </Items>
-          </VStack>
         </ExpandableItem>
       </VStack>
       <!-- A click in the right pane outside every card (between cards,
@@ -1229,8 +1164,6 @@
             </VStack>
             <HStack verticalAlignment="center" gap="$space-2" wrapContent="true">
               <Text variant="secondary" when="{$item.cut > 0}" value="{$item.cut + ' words cut'}" />
-              <Text variant="secondary" when="{$item.other > 0}"
-                value="{$item.other + ($item.other === 1 ? ' other reading' : ' other readings')}" />
               <Text variant="secondary" when="{$item.ticsCut > 0}"
                 value="{'(' + $item.ticsCut + (($item.ticsCut === 1) ? ' tic' : ' tics') + ')'}" />
               <Button size="xs" variant="ghost" when="{$item.ticsCut > 0}" label="Restore tics"
@@ -1248,6 +1181,93 @@
                 tooltip="Whisper's words were wrong, not the audio: take them out of the text and leave the audio as it is"
                 onClick="paraTics('/transcripts/unsaid', { source, ids: $item.lastCut.ids, unsaid: true })" />
             </HStack>
+            <!-- Other readings (reading-offer-on-card), on the selected card:
+                 each place two or more engines agree they heard something
+                 else, in context (the server's was / now), with Use this and
+                 Leave it. No count, no caret, no panel (2026-12-05: "the n
+                 other reading is useless", "No click on the word needed after
+                 all"; the panel was "overwhelming and confusing"). Readings
+                 Use this couldn't apply aren't sent. A reading's $item
+                 shadows the card's, so the card's para is cardPara. Logged
+                 (podcast-page: reading).
+                 Not while the box holds unsaved text (draft differs): the
+                 readings are of the saved text, and a click here would first
+                 blur the box, whose save redraws the card under the click,
+                 which is then lost (2026-12-05 20:28: blur changed=true, the
+                 edit's POST, no reading logged). Hiding them for all of edit
+                 mode (editReady) was worse: a click in the text made them
+                 vanish under the pointer (20:4x, no Use this logged).
+                 Use this and Leave it call Actions.callApi in the handler
+                 itself, not through a script function (useReading,
+                 textChange): from these rows such calls were dropped without
+                 a trace or an error, while the handler's own callApi went
+                 (Inspector traces xs-trace-20261206T040722 and
+                 xs-trace-20261206T043349: handler:start, the log's
+                 api:start, handler:complete in 8 ms, no call for the
+                 function). Cause not known. -->
+            <VStack when="{currentPara === $item.para &amp;&amp; draft === $item.text &amp;&amp; ($item.readings || []).length > 0}" gap="$space-1" var.cardPara="{$item.para}">
+              <Items data="{$item.readings}">
+                <HStack verticalAlignment="center" gap="$space-1" wrapContent="true">
+                  <Text variant="secondary" value="{$item.by + ' heard'}" />
+                  <Text variant="strong" value="{'“' + $item.now + '”'}" />
+                  <Text variant="secondary" value="{'for “' + $item.was + '”'}" />
+                  <!-- Play: the reading's stretch in the video (videoCmd, as the
+                       card's Play selection), by the engine's own times for
+                       what it heard (ht0, ht1), half a second more either side,
+                       placed in the paragraph's clip by /transcripts/cliptimes.
+                       Not by whisper's word times (the marks): they can be
+                       crammed, "Clouds" at 141.26 s where all three engines
+                       heard "Cloud's" at about 148.6 s (2026-12-05: "none of
+                       the 3 plays is anywhere near accurate", then OWASP heard
+                       for Google Cloud's). Done inline, not through a script
+                       function: those can be dropped from these rows
+                       (xmlui-org/xmlui#3996). -->
+                  <Button when="{$item.playable}" size="xs" variant="ghost" icon="play" label="Play"
+                    onClick="
+                      const s0 = ($item.ht0 !== null &amp;&amp; $item.ht0 !== undefined ? $item.ht0 : $item.t0) - 0.5;
+                      const s1 = ($item.ht1 !== null &amp;&amp; $item.ht1 !== undefined ? $item.ht1 : $item.t1) + 0.5;
+                      const c = Actions.callApi({ url: window.STUDIO_API + '/transcripts/cliptimes?source=' + encodeURIComponent(source) + '&amp;para=' + cardPara + '&amp;t=' + s0 + ',' + s1,
+                                                  method: 'get', invalidates: [] }) || [];
+                      const ok = c.length === 2 &amp;&amp; c[0] !== null &amp;&amp; c[1] > c[0];
+                      const start = ok ? c[0] : null;
+                      const end = ok ? c[1] : null;
+                      videoCmd = ok ? { para: cardPara, play: true, from: start, to: end, n: Date.now() } : { para: cardPara, play: true, n: Date.now() };
+                      Actions.callApi({ url: window.STUDIO_API + '/podcast/log', method: 'post', invalidates: [],
+                                        body: { ev: 'reading', act: 'play', para: cardPara, key: $item.key, src: [s0, s1], from: start, to: end } });
+                    " />
+                  <!-- No Play when the engines hear this outside the paragraph's
+                       clip: whisper's times end the clip early (paragraph 4 of
+                       ioh ends at about 150.6 s; "are" is heard at 158.1 s).
+                       Say why instead of leaving a gap (2026-12-05: "no play
+                       for this one?"). Goes when forced alignment re-times
+                       the words and the clips. -->
+                  <Button when="{!$item.playable}" icon="info" size="xs" variant="ghost"
+                    tooltip="Why there's no Play"
+                    onClick="
+                      const s = Math.max(0, Math.round($item.ht0 || 0));
+                      noPlayInfo.open({ now: $item.now, at: Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0') });
+                      Actions.callApi({ url: window.STUDIO_API + '/podcast/log', method: 'post', invalidates: [],
+                                        body: { ev: 'reading', act: 'no-play-info', para: cardPara, key: $item.key } });
+                    " />
+                  <Button size="xs" variant="ghost" label="Use this"
+                    tooltip="{$item.ids.length ? 'Change the text to this reading (Undo takes it back)' : 'Add these words to the text, at the engines\' times (Undo takes it back)'}"
+                    onClick="
+                      Actions.callApi({ url: window.STUDIO_API + '/transcripts/correct', method: 'post', invalidates: [],
+                                        body: { source, ids: $item.ids, words: $item.heard.split(' '), times: $item.times, after: $item.after } });
+                      Actions.callApi({ url: window.STUDIO_API + '/podcast/log', method: 'post', invalidates: [],
+                                        body: { ev: 'reading', act: 'use', para: cardPara, key: $item.key } });
+                    " />
+                  <Button size="xs" variant="ghost" label="Leave it"
+                    tooltip="Keep the text as it is and stop offering this reading"
+                    onClick="
+                      Actions.callApi({ url: window.STUDIO_API + '/transcripts/reading/leave', method: 'post', invalidates: [],
+                                        body: { source, key: $item.key } });
+                      Actions.callApi({ url: window.STUDIO_API + '/podcast/log', method: 'post', invalidates: [],
+                                        body: { ev: 'reading', act: 'leave', para: cardPara, key: $item.key } });
+                    " />
+                </HStack>
+              </Items>
+            </VStack>
             <Text variant="secondary" when="{false &amp;&amp; $item.suspect}"
               value="⚠ Check joins flagged a join here: listen" />
           </VStack>
@@ -1277,5 +1297,13 @@
     <Text value="Aim for at least 30 seconds of samples for each speaker, chosen from anywhere in the recording. The samples list shows each one's length." />
     <Text value="You don't have to finish sampling first. Start with a little of each voice and keep editing; add samples whenever you like, especially where the final transcript gets a speaker wrong." />
     <Text value="You can always clear a sample (its Clear button) or add more, then Remake final transcript on the Final transcript page." />
+  </ModalDialog>
+  <!-- A reading's ⓘ in place of Play (playable false): why it can't be
+       played. Goes with playable when forced alignment re-times the words
+       and the clips (docs/forced-alignment.md). -->
+  <ModalDialog id="noPlayInfo" title="Why this reading has no Play">
+    <Text value="{'The other engines heard “' + $param.now + '” at ' + $param.at + ' in the recording. This paragraph’s clip doesn’t reach that far, so there is nothing in it to play.'}" />
+    <Text value="The clip’s edges come from whisper’s word times, which are often early, sometimes by several seconds. Here they end the paragraph before its last words are spoken." />
+    <Text value="You can still Use this or Leave it. Playing it will work once Studio times words by forced alignment instead of by whisper." />
   </ModalDialog>
 </Component>

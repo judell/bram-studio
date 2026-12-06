@@ -23,9 +23,10 @@ The history of why is the point.
 
 ## Index
 
+- [2026-12-05 — Other readings are listed on the selected card, where two or more engines agree](2026-12-05-other-readings-on-the-card.md)
 - [2026-12-05 — New project offers each speech engine as a choice, with an info dialog giving provenance](2026-12-05-new-project-engine-choices.md)
 - [2026-12-05 — Speech engines are machine-wide and installed from the app](2026-12-05-speech-engines-machine-wide.md)
 - [2026-12-04 — Studio's server stops when Bram quits](2026-12-04-server-stops-at-quit.md)
 - [2026-12-04 — Ask assistant: a header button that shows a message in the assistant's voice](2026-12-04-ask-assistant-in-assistant-voice.md)
-- [2026-12-04 — Other readings lists only the selected paragraph's readings](2026-12-04-other-readings-selected-paragraph.md)
+- [2026-12-04 — Other readings lists only the selected paragraph's readings](2026-12-04-other-readings-selected-paragraph.md) (superseded)
 - [2026-12-04 — Studio runs inside Bram's one window, not in a browser tab](2026-12-04-studio-inside-bram-window.md)

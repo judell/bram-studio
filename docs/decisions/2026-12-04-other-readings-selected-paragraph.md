@@ -1,6 +1,6 @@
 # Other readings lists only the selected paragraph's readings
 
-Status: decided 2026-12-04 · revisit when the episode-wide list is missed
+Status: superseded by 2026-12-05-other-readings-on-the-card.md (2026-12-05)
 
 **Question:** The Workspace's **Other readings** panel listed every reading
 in the episode, 708 for `ioh`. It built all those rows even while

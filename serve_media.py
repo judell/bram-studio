@@ -3269,6 +3269,30 @@ def para_marks(db, source, para, duration):
     return marks
 
 
+def clip_times(db, source, para, times, duration):
+    # Source times as places in a paragraph's rendered clip (para_pieces'
+    # pieces end to end), for the card's Play of a reading by the engines'
+    # times (reading-offer-on-card). A time in a cut goes to the start of the
+    # next piece; before the first, 0; past the last, the clip's end.
+    ids = [r[0] for r in db.execute("SELECT i FROM words WHERE source = ? AND para = ? ORDER BY i",
+                                     (source, para))]
+    if not ids:
+        return [None for _ in times]
+    _, _, pieces = para_pieces(db, source, ids, duration)
+    out = []
+    for t in times:
+        at, before = None, 0.0
+        for a, b in pieces:
+            if t < b:
+                at = before + max(0.0, t - a)
+                break
+            before += b - a
+        # Past the clip's end: not in this paragraph's audio (None), rather
+        # than its last moment, which would play the wrong words.
+        out.append(None if at is None else round(at, 3))
+    return out
+
+
 def audio_versions(db, source):
     # Each paragraph's sound version: a hash of which of its words are kept,
     # and which cut words are not spoken (their sound stays in: text_cuts),
@@ -5136,6 +5160,46 @@ def opinion_rows(db, source):
     return result
 
 
+def readings_left_path(source):
+    # The readings the editor chose to leave (Leave it on the card), so they
+    # aren't offered again: a JSON list of reading_key strings.
+    return os.path.join(transcript_folder(source), "readings-left.json")
+
+
+def readings_left(source):
+    try:
+        return set(json.load(open(readings_left_path(source))))
+    except (OSError, ValueError):
+        return set()
+
+
+def reading_key(r):
+    # A reading's identity across recomputes: the words it would replace (or
+    # the word it would add after) and what was heard.
+    return (",".join(map(str, r["ids"])) if r["ids"] else f"after{r['after']}") + "|" + r["heard"]
+
+
+def reading_context(r, kept):
+    # The reading in its sentence, for the card: up to two kept words either
+    # side, as the text reads now (was) and as it would read (now). kept is
+    # the paragraph's kept words, [(id, word)], in order. A reading that adds
+    # words sits after its after word.
+    pos = {wid: n for n, (wid, _) in enumerate(kept)}
+    if r["ids"]:
+        found = [pos[i] for i in r["ids"] if i in pos]
+        if not found:
+            return r["text"], r["heard"]
+        a, b = min(found), max(found) + 1
+    else:
+        if r.get("after") not in pos:
+            return "", r["heard"]
+        a = b = pos[r["after"]] + 1
+    before = " ".join(w for _, w in kept[max(0, a - 2):a])
+    after = " ".join(w for _, w in kept[b:b + 2])
+    join = lambda mid: " ".join(x for x in (before, mid, after) if x)
+    return join(r["text"]), join(r["heard"])
+
+
 def opinion_rows_of(mine, heard):
     # One opinion's rows against the text's words (opinion_rows), each with a
     # "key" of what was heard, for merging.
@@ -5163,7 +5227,12 @@ def opinion_rows_of(mine, heard):
             para = mine[i1 - 1][1] if i1 else (mine[0][1] if mine else 0)
         row = {"ids": [w[0] for w in ours], "para": para, "text": " ".join(w[4] for w in ours),
                "heard": " ".join(h[3] for h in theirs), "key": " ".join(h[0] for h in theirs), "t0": t0, "t1": t1,
-               "swap": bool(theirs) and (not ours or all(w[5] for w in ours))}
+               "swap": bool(theirs) and (not ours or all(w[5] for w in ours)),
+               # Where the engine heard it, by its own clock: whisper's can be
+               # crammed (2026-12-05: "Clouds" at 141.26 s, the three engines
+               # at 148.1-149.5 s), so the card's Play goes by this (clip_times).
+               "ht0": round(theirs[0][1], 3) if theirs else None,
+               "ht1": round(theirs[-1][2], 3) if theirs else None}
         if not ours:  # Use this adds the words at the engine's times, after the word before (add_words)
             row["times"] = [[round(h[1], 3), round(h[2], 3)] for h in theirs]
             row["after"] = mine[i1 - 1][0] if i1 else None
@@ -5563,6 +5632,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return self.poster_export()
         if self.path.startswith("/transcripts/marks"):
             return self.para_marks_route()
+        if self.path.startswith("/transcripts/cliptimes"):
+            return self.clip_times_route()
         if self.path.startswith("/screencast/final"):
             return self.send_json(200, screencast_finals(sqlite3.connect(DB)))
         if self.path.startswith("/final/at"):
@@ -5765,6 +5836,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return self.start_opinion()
         if self.path == "/transcripts/opinion/stop":
             return self.stop_opinion()
+        if self.path == "/transcripts/reading/leave":
+            return self.leave_reading()
         if self.path == "/words/speaker":
             return self.tag_words()
         if self.path == "/speakers/propagate":
@@ -5808,6 +5881,48 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 f"SELECT para FROM words WHERE id IN ({','.join('?' * len(flagged))})", flagged)} if flagged else set()
             op = opinion_rows(db, source)
             other = collections.Counter(r["para"] for r in op[0]) if op else {}
+            # Each paragraph's readings ride on it, listed on the selected
+            # card (reading-offer-on-card): a List row can't read the page's
+            # opinionList (xmlui-org/xmlui#3940). Only readings at least two
+            # engines agree on (2026-12-05: "useless offers when parakeet
+            # heard nothing and only apple heard introductions, only make the
+            # offer with at least 2 second opinions"), and not ones the
+            # editor left (Leave it, readings_left). by is "3 of 3"; was and
+            # now are the reading in context (reading_context); key names it
+            # for Leave it.
+            left = readings_left(source)
+            kept = collections.defaultdict(list)
+            para_of, span = {}, {}
+            for wid, para, w, k, t0, t1 in db.execute("SELECT id, para, coalesce(shown, text), kept, t0, t1 FROM words "
+                                                      "WHERE source = ? ORDER BY i", (source,)):
+                para_of[wid] = para
+                s = span.get(para)
+                span[para] = (min(s[0], t0), max(s[1], t1)) if s else (t0, t1)
+                if k:
+                    kept[para].append((wid, w))
+            readings = collections.defaultdict(list)
+            for r in (op[0] if op else []):
+                # Not swap: nothing Use this could do, so nothing to offer.
+                if r["agreed"] < 2 or not r["swap"] or reading_key(r) in left:
+                    continue
+                # Not one that reaches into another paragraph: "trends? Sure."
+                # heard as "trust?" would take the next speaker's "Sure." out
+                # of the text (2026-12-05: "drop cross-para readings").
+                if len({para_of.get(i) for i in r["ids"]}) > 1:
+                    continue
+                was, now = reading_context(r, kept[r["para"]])
+                readings[r["para"]].append({
+                    **{k: r[k] for k in ("ids", "text", "heard", "agreed", "swap", "t0", "t1")},
+                    "times": r.get("times"), "after": r.get("after"), "key": reading_key(r),
+                    "ht0": r.get("ht0"), "ht1": r.get("ht1"),
+                    # Play only where the engines heard it inside the
+                    # paragraph's own stretch: where whisper crammed its
+                    # times, the clip can end before its last words are said
+                    # (2026-12-05: para 4 of ioh ends at 150.6 s, "are" heard
+                    # at 158.1 s).
+                    "playable": r.get("ht0") is not None and span[r["para"]][0] - 0.5 <= r["ht0"]
+                                and r["ht1"] <= span[r["para"]][1] + 0.5,
+                    "was": was, "now": now, "by": f"{r['agreed']} of {len(op[1])}"})
             # The newest plain cut of each paragraph (the highest first id
             # among its plain-cut spans), for the card's Keep the sound.
             last = {}
@@ -5821,6 +5936,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             for p in paras:
                 p["suspect"] = p["para"] in marks
                 p["other"] = other.get(p["para"], 0)
+                p["readings"] = sorted(readings.get(p["para"], []), key=lambda r: -r["agreed"])
                 if p["para"] in last:
                     c = last[p["para"]]
                     p["lastCut"] = {k: c[k] for k in ("ids", "text", "unheard", "crammed")}
@@ -5851,6 +5967,21 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         rows, engines, at = op
         self.send_json(200, {"engines": engines, "at": at, "rows": rows, "available": available, **live,
                              "paras": dict(collections.Counter(str(r["para"]) for r in rows))})
+
+    def leave_reading(self):
+        # {source, key}: Leave it on a card's reading. It isn't offered again
+        # (readings_left); pages refetch their paragraphs ("readings").
+        body = self.json_body()
+        source, key = body.get("source") or "", body.get("key") or ""
+        if not source or not key:
+            return self.send_json(400, {"error": "expected source and key"})
+        with TEXT_LOCK:
+            left = readings_left(source)
+            left.add(key)
+            with open(readings_left_path(source), "w") as f:
+                json.dump(sorted(left), f)
+        notify("readings")
+        self.send_json(200, {"left": len(left)})
 
     def stop_opinion(self):
         # {source}: stop the engine hearing source and drop what is queued
@@ -5949,6 +6080,23 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self.send_header("Location", "/.preview/paras/" + urllib.parse.quote(name))
         self.send_header("Content-Length", "0")
         self.end_headers()
+
+    def clip_times_route(self):
+        # GET /transcripts/cliptimes?source=&para=&t=a,b: source times as
+        # places in the paragraph's clip (clip_times), [a', b'].
+        query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+        source = query.get("source", [""])[0]
+        try:
+            para = int(query.get("para", [""])[0])
+            times = [float(x) for x in query.get("t", [""])[0].split(",") if x]
+        except ValueError:
+            return self.send_json(400, {"error": "expected para and t"})
+        db = sqlite3.connect(DB)
+        row = db.execute("SELECT duration_s FROM transcripts WHERE source = ?", (source,)).fetchone()
+        with TEXT_LOCK:
+            if not row or not ensure_words(db, source):
+                return self.send_json(404, {"error": f"no transcript of {source!r}"})
+            self.send_json(200, clip_times(db, source, para, times, row[0] or 0))
 
     def para_marks_route(self):
         # GET /transcripts/marks?source=&para=: where each kept word of a
