@@ -4704,6 +4704,16 @@ HF_WHISPER = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/"
 SHERPA_RELEASES = "https://github.com/k2-fsa/sherpa-onnx/releases/download/"
 SPEECH_VENV = os.path.dirname(os.path.dirname(SPEECH_PYTHON))
 SPEECH_PACKAGES = ("sherpa-onnx", "numpy", "Pillow")
+# alignVenv: word timing (forced_align.py) runs the CTC model through
+# onnxruntime, which has no wheels for the speech-tools venv's Python 3.15
+# (1.32.0: cp312-cp314 only), so it gets a venv of its own on Homebrew's
+# python3.14 (2026-12-05: Jon chose this over moving the whole venv).
+# Fold it back into SPEECH_PYTHON once onnxruntime ships cp315 wheels.
+ALIGN_PYTHON = os.path.expanduser("~/.local/share/bram-studio/venv-align/bin/python")
+ALIGN_VENV = os.path.dirname(os.path.dirname(ALIGN_PYTHON))
+ALIGN_BASE = "python3.14"
+ALIGN_PACKAGES = ("onnxruntime", "kaldi-native-fbank", "numpy")
+ALIGN_IMPORTS = "import onnxruntime, kaldi_native_fbank, numpy"
 SPEECH_ENGINES = (
     {"name": "small.en", "label": "Whisper small.en", "kind": "file", "bytes": 487614201,
      "genres": ("podcast", "screencast"), "defaultFor": ("screencast",),
@@ -4750,15 +4760,18 @@ SPEECH_ENGINES = (
               "a small program that uses it. It gives a second reading in Other readings, independent of "
               "whisper and Parakeet, and is the quickest of them.",
      "use": "a second opinion in Other readings, Apple's on-device speech (macOS 26 and later)", "path": APPLE_BIN},
-    {"name": "ctc", "label": "Cut edges", "kind": "tar", "bytes": 76482338, "defaultFor": ("podcast",), "venv": True,
+    {"name": "ctc", "label": "Word timing", "kind": "tar", "bytes": 76482338, "defaultFor": ("podcast",), "venv": True,
+     "alignVenv": True,
      "provenance": "NVIDIA NeMo's stt_en_conformer_ctc_small, as the ONNX conversion published by the "
-                   "sherpa-onnx project (k2-fsa), which also runs it (align.py).",
+                   "sherpa-onnx project (k2-fsa), which runs it for cut edges (align.py); word timing runs "
+                   "it with onnxruntime (forced_align.py), in a Python 3.14 of its own from Homebrew.",
      "links": [{"label": "Model (NVIDIA NGC)", "url": "https://catalog.ngc.nvidia.com/orgs/nvidia/teams/nemo/models/stt_en_conformer_ctc_small"},
                {"label": "sherpa-onnx's NeMo CTC models", "url": "https://k2-fsa.github.io/sherpa/onnx/pretrained_models/offline-ctc/nemo/english.html"}],
-     "about": "A small speech model that places each podcast cut by listening for where words begin and end, "
-              "rather than trusting whisper's word times. Without it, cuts use whisper's times, which can "
-              "clip a word, and Studio flags them.",
-     "use": "places podcast cut edges by the sound, not whisper's times",
+     "about": "A small speech model that times every word of a podcast's transcript by listening for where "
+              "it is said, and places each cut in the quiet between words. Without it, word times are "
+              "whisper's, often early by a second or more: the editor's caret and player drift apart, a "
+              "paragraph's clip can stop before its last words, and cuts are flagged.",
+     "use": "times every word by the sound, and places cuts between them",
      "url": SHERPA_RELEASES + "asr-models/sherpa-onnx-nemo-ctc-en-conformer-small.tar.bz2", "path": CTC_MODEL},
     {"name": "speaker", "label": "Speaker ID", "kind": "file", "bytes": 40257283, "defaultFor": ("podcast",), "venv": True,
      "provenance": "NVIDIA NeMo's TitaNet-Small speaker model, as the ONNX conversion published by the "
@@ -4829,7 +4842,26 @@ def engine_installed(e):
     if e["kind"] == "apple":
         return apple_unavailable() is None and os.path.isfile(APPLE_BIN) \
             and os.path.getmtime(APPLE_BIN) >= os.path.getmtime(APPLE_SRC)
-    return os.path.exists(e["path"]) and (not e.get("venv") or os.path.isfile(SPEECH_PYTHON))
+    return (os.path.exists(e["path"]) and (not e.get("venv") or os.path.isfile(SPEECH_PYTHON))
+            and (not e.get("alignVenv") or align_venv_ready()))
+
+
+ALIGN_READY = {}  # ALIGN_PYTHON's mtime -> whether it imports ALIGN_IMPORTS; cleared after each install
+
+
+def align_venv_ready():
+    # The align venv exists and imports its packages: one Python run per
+    # venv state, not one per engine listing. An existing install from
+    # before word timing (model there, no align venv) reads as not
+    # installed, so Install adds the venv without fetching the model again.
+    try:
+        stamp = os.path.getmtime(ALIGN_PYTHON)
+    except OSError:
+        return False
+    if stamp not in ALIGN_READY:
+        ALIGN_READY[stamp] = subprocess.run([ALIGN_PYTHON, "-I", "-c", ALIGN_IMPORTS],
+                                            capture_output=True).returncode == 0
+    return ALIGN_READY[stamp]
 
 
 def engines_status():
@@ -4904,10 +4936,42 @@ def ensure_speech_venv(name):
             raise RuntimeError("pip install failed: " + (r.stderr.strip().splitlines() or ["?"])[-1])
 
 
+def ensure_align_venv(name):
+    # Word timing's own venv (ALIGN_PYTHON) on Homebrew's python3.14,
+    # installing python@3.14 first when it isn't there; then its packages
+    # when it can't import them.
+    if not os.path.isfile(ALIGN_PYTHON):
+        base = shutil.which(ALIGN_BASE) or next(
+            (p for p in ("/opt/homebrew/bin/" + ALIGN_BASE, "/usr/local/bin/" + ALIGN_BASE) if os.path.isfile(p)), None)
+        if not base:
+            brew = shutil.which("brew") or next(
+                (p for p in ("/opt/homebrew/bin/brew", "/usr/local/bin/brew") if os.path.isfile(p)), None)
+            if not brew:
+                raise RuntimeError(f"word timing needs {ALIGN_BASE}, and Homebrew isn't here to install it")
+            engine_progress(name, "installing Python 3.14 (Homebrew)")
+            r = subprocess.run([brew, "install", "python@3.14"], capture_output=True, text=True)
+            base = os.path.join(os.path.dirname(brew), ALIGN_BASE)
+            if r.returncode or not os.path.isfile(base):
+                raise RuntimeError("brew install python@3.14 failed: "
+                                   + ((r.stderr or r.stdout).strip().splitlines() or ["?"])[-1])
+        engine_progress(name, "making the word-timing Python")
+        r = subprocess.run([base, "-m", "venv", ALIGN_VENV], capture_output=True, text=True)
+        if r.returncode:
+            raise RuntimeError("couldn't make the word-timing venv: " + (r.stderr.strip().splitlines() or ["?"])[-1])
+    if subprocess.run([ALIGN_PYTHON, "-I", "-c", ALIGN_IMPORTS], capture_output=True).returncode:
+        engine_progress(name, "installing " + ", ".join(ALIGN_PACKAGES))
+        r = subprocess.run([ALIGN_PYTHON, "-m", "pip", "install", "-q", *ALIGN_PACKAGES],
+                           capture_output=True, text=True)
+        if r.returncode:
+            raise RuntimeError("pip install failed: " + (r.stderr.strip().splitlines() or ["?"])[-1])
+
+
 def install_engine(e):
     name = e["name"]
     if e.get("venv"):
         ensure_speech_venv(name)
+    if e.get("alignVenv"):
+        ensure_align_venv(name)
     if e["kind"] == "apple":
         engine_progress(name, "building")
         apple_hear_binary()
@@ -4950,6 +5014,7 @@ def run_engine_queue():
         except Exception as ex:
             ENGINE_FAILED[name] = str(ex) or type(ex).__name__
             print(f"engine install failed name={name} error={ex}", flush=True)
+        ALIGN_READY.clear()  # pip may have changed the align venv without touching its python
         with ENGINE_LOCK:
             engine_job.clear()
             save_engine_queue()
