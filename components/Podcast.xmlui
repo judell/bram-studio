@@ -794,18 +794,27 @@
               <HStack verticalAlignment="start">
                 <Text width="50px" variant="secondary" value="{stamp($item.t1 - $item.t0)}" />
                 <Text when="{openCut !== $item.ids[0]}" width="*" maxLines="2"
-                  value="{$item.text + ($item.reason.indexOf('tic') >= 0 ? '  (tic)' : '') + ($item.reason.indexOf('unsaid') >= 0 ? '  (sound kept)' : '')}" />
+                  value="{$item.text + ($item.reason.indexOf('tic') >= 0 ? '  (tic)' : '') + ($item.reason.indexOf('unsaid') >= 0 ? '  (not in the audio)' : '')}" />
                 <Text when="{openCut === $item.ids[0]}" width="*"
-                  value="{$item.text + ($item.reason.indexOf('tic') >= 0 ? '  (tic)' : '') + ($item.reason.indexOf('unsaid') >= 0 ? '  (sound kept)' : '')}" />
+                  value="{$item.text + ($item.reason.indexOf('tic') >= 0 ? '  (tic)' : '') + ($item.reason.indexOf('unsaid') >= 0 ? '  (not in the audio)' : '')}" />
                 <Text when="{false &amp;&amp; $item.check &amp;&amp; $item.check.ok}" value="✓" tooltip="The last check heard this join as the text reads" />
-                <!-- Keep the sound: out of the text, its sound left in; for
-                     words whisper made up. The tooltip says what it does,
-                     not why this row was cut: a tic was said, and cut on
-                     purpose (cuts-keep-sound-tooltip, 2026-12-05). -->
-                <Button size="xs" variant="ghost"
-                  label="{$item.reason.indexOf('unsaid') < 0 ? 'Keep the sound' : 'Cut the sound'}"
-                  tooltip="{$item.reason.indexOf('unsaid') < 0 ? 'Take these words out of the text but leave their sound in (for words whisper made up)' : 'Remove this stretch from the sound too'}"
-                  onClick="paraTics('/transcripts/unsaid', { source, ids: $item.ids, unsaid: $item.reason.indexOf('unsaid') < 0 })" />
+                <!-- Leave the audio: the words out of the text, the audio
+                     under them left as it is; for words whisper got wrong
+                     (cut_reason 'unsaid'). Named for the audio, not the
+                     deleted words' sound, which read as keeping the words
+                     (cut-text-leave-audio-wording, 2026-12-05). The tooltip
+                     says what it does, not why this row was cut: a tic was
+                     said, and cut on purpose (cuts-keep-sound-tooltip).
+                     Once left, the words were never in the audio (Jon:
+                     "there was no audio to cut!"), so the row says that and
+                     has no button: a way back would cut what is heard at
+                     their times, which two wordings failed to make clear
+                     ("still confusing"). Undo, or typing the words back and
+                     deleting them, does it. -->
+                <Button when="{$item.reason.indexOf('unsaid') < 0}" size="xs" variant="ghost"
+                  label="Leave the audio"
+                  tooltip="Whisper’s words were wrong, not the audio: take them out of the text and leave the audio as it is"
+                  onClick="paraTics('/transcripts/unsaid', { source, ids: $item.ids, unsaid: true })" />
                 <!-- A long cut (more than two lines' worth) can be read whole. -->
                 <Button when="{$item.text.length > 120}" size="xs" variant="ghost"
                   label="{openCut === $item.ids[0] ? 'Less' : 'More'}"
@@ -1232,9 +1241,11 @@
                 tooltip="Cut this paragraph's fillers and stutters, as one step Undo can take back"
                 onClick="paraTics('/transcripts/elide', { source, para: $item.para })" />
               <Text variant="secondary" when="{$item.lastCut}"
-                value="{'cut “' + ($item.lastCut ? $item.lastCut.text : '') + '”' + ($item.lastCut &amp;&amp; $item.lastCut.unheard ? ': the engines never heard these words' : ($item.lastCut &amp;&amp; $item.lastCut.crammed ? ': whisper crammed these words' : ''))}" />
-              <Button size="xs" variant="outlined" when="{$item.lastCut}" label="Keep the sound"
-                tooltip="Take the words out of the text but leave their sound in (for words whisper made up)"
+                value="{'cut “' + ($item.lastCut ? $item.lastCut.text : '') + '”' + ($item.lastCut &amp;&amp; $item.lastCut.unheard ? ': the engines never heard these words, so the audio there is something else' : ($item.lastCut &amp;&amp; $item.lastCut.crammed ? ': whisper crammed these words into too little time' : ''))}" />
+              <!-- Leave the audio (cut-text-leave-audio-wording): see the
+                   Cuts fold's toggle. -->
+              <Button size="xs" variant="outlined" when="{$item.lastCut}" label="Leave the audio"
+                tooltip="Whisper's words were wrong, not the audio: take them out of the text and leave the audio as it is"
                 onClick="paraTics('/transcripts/unsaid', { source, ids: $item.lastCut.ids, unsaid: true })" />
             </HStack>
             <Text variant="secondary" when="{false &amp;&amp; $item.suspect}"
