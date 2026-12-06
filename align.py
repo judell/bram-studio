@@ -221,6 +221,45 @@ def word_spans(ours, at, heard, audio, sr):
     return spans
 
 
+TOUCH_BACK = 0.15  # touching words: how far before the next word's start to look for the quiet
+# ...and past it. The stored start is the model's less forced_align.py's
+# BIAS (0.05 s), and the model can still mark a word a little early: with
+# 0.05 s the cut after "Um," (ioh 43.02 s, Apple hears it end at 43.32)
+# left its tail, heard as "and" by Check joins; 0.10 s cut it cleanly with
+# "well," intact (2026-12-05).
+TOUCH_ON = 0.10
+
+
+def aligned_edges(words, by_i, boundaries, audio, sr, dur):
+    # A source timed by word timing (aligned.json beside its wav;
+    # forced_align.py): every word already has a start and an end from the
+    # sound, so there is nothing to recognize or match. The edge between
+    # words i-1 and i is the quietest FRAME between the first's end and the
+    # second's start (both bands, so a word-final fricative isn't taken for
+    # quiet), method "aligned". Where they touch (no gap: the first word's
+    # end was capped at the second's start), it is the quietest FRAME around
+    # the join, method "aligned-touching", so these can be counted and heard.
+    for i in map(int, boundaries):
+        n = by_i.get(i)
+        if n is None or n == 0:
+            print(json.dumps({"i": i, "t": 0.0, "method": "start"}), flush=True)
+            continue
+        prev, nxt = words[n - 1], words[n]
+        if nxt[1] - prev[2] >= 2 * FRAME:
+            lo, hi, method = prev[2], nxt[1], "aligned"
+        else:
+            # Not before the middle of the first word: a short word's own
+            # onset is near silent, and the quietest frame there cut "Um,"
+            # (ioh 43.02-43.22 s) at its start, leaving it all in (2026-12-05).
+            # And not past the middle of the second, so a short word between
+            # two touching joins keeps its two edges apart ("Been", ioh 124 s).
+            lo, hi = max((prev[1] + prev[2]) / 2, nxt[1] - TOUCH_BACK), min(nxt[1] + TOUCH_ON, (nxt[1] + nxt[2]) / 2)
+            method = "aligned-touching"
+        t = quietest(audio, sr, max(0.0, lo), min(dur, hi))
+        print(json.dumps({"i": i, "t": round(t, 3), "method": method, "before": prev[3], "after": nxt[3]}),
+              flush=True)
+
+
 def main():
     # sherpa-onnx here, not at the top: forced_align.py imports this file's
     # quiet-finding under word timing's own venv, which has no sherpa-onnx.
@@ -234,6 +273,8 @@ def main():
     db = sqlite3.connect(db_path)
     words = db.execute("SELECT i, t0, t1, text FROM words WHERE source = ? ORDER BY i", (source,)).fetchall()
     by_i = {r[0]: n for n, r in enumerate(words)}
+    if os.path.isfile(os.path.join(os.path.dirname(wav), "aligned.json")):
+        return aligned_edges(words, by_i, boundaries, audio, sr, dur)
     rec = sherpa_onnx.OfflineRecognizer.from_nemo_ctc(
         model=os.path.join(MODEL, "model.int8.onnx"), tokens=os.path.join(MODEL, "tokens.txt"), num_threads=4)
     for i in map(int, boundaries):

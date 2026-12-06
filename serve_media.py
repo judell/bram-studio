@@ -3233,6 +3233,11 @@ def _aligned_edges(db, source, boundaries, pause):
     have = {i: (t, m.split("@")[0]) for i, t, m in db.execute(
         f"SELECT i, t, method FROM word_edges WHERE source = ? AND method LIKE ? "
         f"AND i IN ({','.join('?' * len(boundaries))})", [source, f"%@{pause}", *boundaries])} if boundaries else {}
+    # A source timed by word timing places its edges between its aligned
+    # words (align.py, method "aligned"): edges cached by recognize-and-match
+    # before then are placed again.
+    if os.path.isfile(aligned_marker(source)):
+        have = {i: v for i, v in have.items() if v[1].startswith("aligned")}
     missing = sorted(set(boundaries) - set(have))
     if missing and os.path.isfile(SPEECH_PYTHON) and os.path.isdir(CTC_MODEL):
         t_start = time.time()
