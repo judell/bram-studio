@@ -23,6 +23,7 @@ The history of why is the point.
 
 ## Index
 
+- [2026-12-05 — Word times come from CTC forced alignment, not from whisper](2026-12-05-forced-aligner-choice.md)
 - [2026-12-05 — Other readings are listed on the selected card, where two or more engines agree](2026-12-05-other-readings-on-the-card.md)
 - [2026-12-05 — New project offers each speech engine as a choice, with an info dialog giving provenance](2026-12-05-new-project-engine-choices.md)
 - [2026-12-05 — Speech engines are machine-wide and installed from the app](2026-12-05-speech-engines-machine-wide.md)
