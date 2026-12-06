@@ -10,7 +10,7 @@
      own location (the Projects page). A copy goes to folder/project, so
      one folder holds every project. A folder that isn't there yet is offered
      to be made, as on the Projects page (the server asks for create: true). -->
-<Component name="Settings">
+<Component name="Settings" var.expandAll="{window.studioSettingsExpandAllInitial()}">
   <DataSource id="settings" url="{window.STUDIO_API}/settings" />
   <!-- Speakers belong to the open project (its studio.db), unlike the rest of
        this page; projects names it. The speakers event (an agent's change,
@@ -75,6 +75,23 @@
       }
       openProject.refetch();
     }
+    // Expand all's handler: remember the choice, then open or close each
+    // group. Metadata and Speakers aren't always rendered (when=), so each
+    // call is guarded.
+    function setAllGroups(on) {
+      window.studioSettingsExpandAllSave(on);
+      expandAll = on;  // a group rendered later (when=) opens to match
+      const groups = [
+        () => settingsGroupMetadata, () => settingsGroupSpeakers, () => settingsGroupEngines,
+        () => settingsGroupPodcast, () => settingsGroupSafekeeping, () => settingsGroupDiagnostics
+      ];
+      for (const get of groups) {
+        try {
+          const g = get();
+          if (g) { if (on) g.expand(); else g.collapse(); }
+        } catch (e) {}
+      }
+    }
     function savePodcast() {
       try {
         Actions.callApi({ url: window.STUDIO_API + '/settings', method: 'post', invalidates: [],
@@ -94,13 +111,24 @@
     }
   </script>
   <VStack paddingHorizontal="$space-6" paddingTop="$space-6" gap="$space-5">
-    <H2>Settings</H2>
+    <!-- Expand all: opens or closes the six groups at once with each one's
+         expand() / collapse() (https://www.xmlui.org/docs/reference/components/ExpandableItem#exposed-methods)
+         and is remembered, so Settings opens that way next time (each group's
+         initiallyExpanded reads the stored choice). Toggling one group by hand
+         leaves the switch alone. Follows Bram's version (~/bram commit acc69719). -->
+    <HStack verticalAlignment="center" width="100%">
+      <H2>Settings</H2>
+      <SpaceFiller />
+      <Switch label="Expand all" labelPosition="end"
+        initialValue="{window.studioSettingsExpandAllInitial()}"
+        onDidChange="(v) => setAllGroups(v)" />
+    </HStack>
     <Text variant="secondary" value="Saved in projects/.studio-settings.json, with this machine's projects." />
     <!-- Metadata: what the open project's recording is, for its exports
          (the HTML transcript's heading, date and summary). Saved in the
          project's own project.json, so it travels with the project. -->
     <Theme paddingLeft-summary-ExpandableItem="0">
-      <ExpandableItem initiallyExpanded="{false}" iconPosition="start" when="{openProject.loaded}"
+      <ExpandableItem id="settingsGroupMetadata" initiallyExpanded="{expandAll}" iconPosition="start" when="{openProject.loaded}"
         summary="{'Metadata for ' + (openProject.value ? openProject.value.name : 'this project') + ' · title, date, summary, video'}">
         <VStack gap="$space-3">
           <Text variant="secondary" fontSize="$fontSize-sm"
@@ -152,7 +180,7 @@
          segments, and speaker tagging (podcast-speakers-voiceprints) will
          count tagged words. -->
     <Theme paddingLeft-summary-ExpandableItem="0">
-      <ExpandableItem initiallyExpanded="{false}" iconPosition="start" summary="{'Speakers in ' + (openProject.value ? openProject.value.name : 'this project') + ' · who is talking'}">
+      <ExpandableItem id="settingsGroupSpeakers" initiallyExpanded="{expandAll}" iconPosition="start" summary="{'Speakers in ' + (openProject.value ? openProject.value.name : 'this project') + ' · who is talking'}">
         <VStack gap="$space-3">
           <HStack>
             <Button icon="info" size="xs" variant="ghost" label="About speakers" onClick="speakersInfo.open()" />
@@ -186,7 +214,7 @@
          ending refetches settings, so the Transcription model list below
          offers a new whisper model at once. -->
     <Theme paddingLeft-summary-ExpandableItem="0">
-      <ExpandableItem initiallyExpanded="{false}" iconPosition="start" summary="Speech engines · transcription and second opinions">
+      <ExpandableItem id="settingsGroupEngines" initiallyExpanded="{expandAll}" iconPosition="start" summary="Speech engines · transcription and second opinions">
         <SpeechEngines />
       </ExpandableItem>
     </Theme>
@@ -194,7 +222,7 @@
          (serve_media.py's PODCAST_SETTINGS: default, minimum, maximum), so
          none is fixed in code. Saved together; the server checks the range. -->
     <Theme paddingLeft-summary-ExpandableItem="0">
-      <ExpandableItem initiallyExpanded="{false}" iconPosition="start" summary="Podcast editing · pauses, fades, tics" when="{settings.loaded}">
+      <ExpandableItem id="settingsGroupPodcast" initiallyExpanded="{expandAll}" iconPosition="start" summary="Podcast editing · pauses, paragraphs, fades, tics" when="{settings.loaded}">
         <VStack gap="$space-3">
           <HStack>
             <Button icon="info" size="xs" variant="ghost" label="About podcast editing" onClick="podcastInfo.open()" />
@@ -298,7 +326,7 @@
       </ExpandableItem>
     </Theme>
     <Theme paddingLeft-summary-ExpandableItem="0">
-      <ExpandableItem initiallyExpanded="{false}" iconPosition="start" summary="Safekeeping · default copy folder" when="{settings.loaded}">
+      <ExpandableItem id="settingsGroupSafekeeping" initiallyExpanded="{expandAll}" iconPosition="start" summary="Safekeeping · default copy folder" when="{settings.loaded}">
         <VStack gap="$space-3">
           <HStack>
             <Button icon="info" size="xs" variant="ghost" label="About safekeeping" onClick="safeInfo.open()" />
@@ -317,7 +345,7 @@
       </ExpandableItem>
     </Theme>
     <Theme paddingLeft-summary-ExpandableItem="0">
-      <ExpandableItem initiallyExpanded="{false}" iconPosition="start" summary="Diagnostics · XMLUI trace and Inspector">
+      <ExpandableItem id="settingsGroupDiagnostics" initiallyExpanded="{expandAll}" iconPosition="start" summary="Diagnostics · XMLUI trace and Inspector">
         <HStack verticalAlignment="center">
           <Button size="xs" variant="outlined" label="{traceState.value?.on ? 'Trace on' : 'Trace off'}"
             tooltip="{traceState.value?.on ? 'Trace capture is on (Inspector can export). Click to turn it off and reload.' : 'Trace capture is off (faster). Click to turn it on and reload.'}"
