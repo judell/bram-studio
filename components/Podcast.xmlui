@@ -1212,11 +1212,14 @@
                   <Text variant="strong" value="{'“' + $item.now + '”'}" />
                   <Text variant="secondary" value="{'for “' + $item.was + '”'}" />
                   <!-- Play: the reading's stretch in the video (videoCmd, as the
-                       card's Play selection), by the engine's own times for
-                       what it heard (ht0, ht1), half a second more either side,
+                       card's Play selection), half a second more either side,
                        placed in the paragraph's clip by /transcripts/cliptimes.
-                       Not by whisper's word times (the marks): they can be
-                       crammed, "Clouds" at 141.26 s where all three engines
+                       By the transcript's own times (t0, t1) when the source
+                       is timed by word timing and the reading replaces words
+                       the text has: the server then sends no ht0/ht1. By the
+                       engines' times (ht0, ht1) for words the text lacks, and
+                       on a source still on whisper's times, which can be
+                       crammed: "Clouds" at 141.26 s where all three engines
                        heard "Cloud's" at about 148.6 s (2026-12-05: "none of
                        the 3 plays is anywhere near accurate", then OWASP heard
                        for Google Cloud's). Done inline, not through a script
@@ -1239,8 +1242,9 @@
                        clip: whisper's times end the clip early (paragraph 4 of
                        ioh ends at about 150.6 s; "are" is heard at 158.1 s).
                        Say why instead of leaving a gap (2026-12-05: "no play
-                       for this one?"). Goes when forced alignment re-times
-                       the words and the clips. -->
+                       for this one?"). Only on a source not yet timed by word
+                       timing: on a timed one every reading is playable (ioh,
+                       re-timed: 0 of 58 outside their paragraph's clip). -->
                   <Button when="{!$item.playable}" icon="info" size="xs" variant="ghost"
                     tooltip="Why there's no Play"
                     onClick="
@@ -1299,11 +1303,11 @@
     <Text value="You can always clear a sample (its Clear button) or add more, then Remake final transcript on the Final transcript page." />
   </ModalDialog>
   <!-- A reading's ⓘ in place of Play (playable false): why it can't be
-       played. Goes with playable when forced alignment re-times the words
-       and the clips (docs/forced-alignment.md). -->
+       played. Only on a transcript not yet timed by word timing (the server
+       marks every reading playable on a timed one; docs/forced-alignment.md). -->
   <ModalDialog id="noPlayInfo" title="Why this reading has no Play">
     <Text value="{'The other engines heard “' + $param.now + '” at ' + $param.at + ' in the recording. This paragraph’s clip doesn’t reach that far, so there is nothing in it to play.'}" />
     <Text value="The clip’s edges come from whisper’s word times, which are often early, sometimes by several seconds. Here they end the paragraph before its last words are spoken." />
-    <Text value="You can still Use this or Leave it. Playing it will work once Studio times words by forced alignment instead of by whisper." />
+    <Text value="You can still Use this or Leave it. Playing it will work once this transcript is timed by Word timing (Settings › Speech engines), which happens on its own when Word timing is installed." />
   </ModalDialog>
 </Component>

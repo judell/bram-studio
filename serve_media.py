@@ -3286,6 +3286,7 @@ def text_cuts(db, source, duration):
                           + [rows[eb + 1][1] for (_, eb), quiet_run in zip(eff, silent)
                              if eb + 1 < len(rows) and not quiet_run])
     quiet = None
+    timed = os.path.isfile(aligned_marker(source))  # word timing has run (time_words)
     try:
         verdicts = json.load(open(os.path.join(transcript_folder(source), "check.json")))["spans"]
     except (OSError, ValueError, KeyError):
@@ -3331,7 +3332,9 @@ def text_cuts(db, source, duration):
         said_n = [r for r in rows[k:j + 1] if r[6] != "unsaid"]
         spans.append({"para": rows[k][7],
                       "unheard": bool(engines) and bool(mine) and not heard_any(mine, rows[k][2] - 0.5, rows[j][3] + 0.5),
-                      "crammed": bool(said_n) and sum(r[3] - r[2] for r in said_n) / len(said_n) < 0.15,
+                      # Whisper's crammed times, which the card's hint names:
+                      # not on a source timed by word timing (ioh re-timed: 0).
+                      "crammed": not timed and bool(said_n) and sum(r[3] - r[2] for r in said_n) / len(said_n) < 0.15,
                       "ids": [r[0] for r in rows[k:j + 1]], "text": " ".join(r[4] for r in rows[k:j + 1]),
                       "t0": round(a, 3), "t1": round(a if quiet_run else max(a, b), 3), "reason": "+".join(reasons),
                       "unaligned": unaligned, "check": verdicts.get(str(rows[k][0]))})
@@ -6099,6 +6102,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             # now are the reading in context (reading_context); key names it
             # for Leave it.
             left = readings_left(source)
+            timed = os.path.isfile(aligned_marker(source))  # word timing has run (time_words)
             kept = collections.defaultdict(list)
             para_of, span = {}, {}
             for wid, para, w, k, t0, t1 in db.execute("SELECT id, para, coalesce(shown, text), kept, t0, t1 FROM words "
@@ -6119,17 +6123,26 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 if len({para_of.get(i) for i in r["ids"]}) > 1:
                     continue
                 was, now = reading_context(r, kept[r["para"]])
+                # A reading of words the text has (ids), on a source timed by
+                # word timing, plays by the transcript's own times: no
+                # ht0/ht1, so the card's Play falls back to t0/t1. One of
+                # words the text lacks (no ids) has only the engines' times,
+                # and a source not yet timed has whisper's, which can be
+                # seconds off: those keep the engines' (readings-play-own-times).
+                own = timed and bool(r["ids"])
                 readings[r["para"]].append({
                     **{k: r[k] for k in ("ids", "text", "heard", "agreed", "swap", "t0", "t1")},
                     "times": r.get("times"), "after": r.get("after"), "key": reading_key(r),
-                    "ht0": r.get("ht0"), "ht1": r.get("ht1"),
+                    "ht0": None if own else r.get("ht0"), "ht1": None if own else r.get("ht1"),
                     # Play only where the engines heard it inside the
                     # paragraph's own stretch: where whisper crammed its
                     # times, the clip can end before its last words are said
                     # (2026-12-05: para 4 of ioh ends at 150.6 s, "are" heard
-                    # at 158.1 s).
-                    "playable": r.get("ht0") is not None and span[r["para"]][0] - 0.5 <= r["ht0"]
-                                and r["ht1"] <= span[r["para"]][1] + 0.5,
+                    # at 158.1 s). On a timed source the paragraph holds its
+                    # words where they're said (ioh, re-timed: 0 of 58
+                    # readings outside), so every reading plays.
+                    "playable": timed or (r.get("ht0") is not None and span[r["para"]][0] - 0.5 <= r["ht0"]
+                                          and r["ht1"] <= span[r["para"]][1] + 0.5),
                     "was": was, "now": now, "by": f"{r['agreed']} of {len(op[1])}"})
             # The newest plain cut of each paragraph (the highest first id
             # among its plain-cut spans), for the card's Keep the sound.
