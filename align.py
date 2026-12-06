@@ -36,7 +36,6 @@ import sys
 import wave
 
 import numpy as np
-import sherpa_onnx
 
 MODEL = os.environ.get("CTC_MODEL", os.path.expanduser(
     "~/.local/share/speech-models/sherpa-onnx-nemo-ctc-en-conformer-small"))
@@ -223,6 +222,9 @@ def word_spans(ours, at, heard, audio, sr):
 
 
 def main():
+    # sherpa-onnx here, not at the top: forced_align.py imports this file's
+    # quiet-finding under word timing's own venv, which has no sherpa-onnx.
+    import sherpa_onnx
     wav, db_path, source, *boundaries = sys.argv[1:]
     w = wave.open(wav)
     sr = w.getframerate()

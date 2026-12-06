@@ -1,22 +1,43 @@
-"""Prototype: CTC forced alignment of a transcript's own words against the audio.
+"""Word timing: CTC forced alignment of a transcript's own words against the audio.
 
-STATUS: still the prototype, saved from a scratchpad trial (2026-12-05); see
-docs/decisions/2026-12-05-forced-aligner-choice.md and docs/forced-alignment.md.
-It runs under a venv with onnxruntime and kaldi-native-fbank installed (not yet
-Studio's speech-tools venv).
+    <ALIGN_PYTHON> forced_align.py <audio-16k.wav>  < words.json  > one JSON line per word
 
-    <venv>/bin/python forced_align.py <studio.db> <source> <audio-16k.wav> <out.json> [first_i last_i]
+Studio's step (serve_media.py, align_words). stdin is the source's words in
+order, [{"id", "text", "t0", "t1"}, ...], their current times used only as
+hints for where each chunk's audio window starts. stdout is one line per word,
+{"id", "t0", "t1", "score"}, then {"done": n, "secs"}. It reads no database:
+the server snapshots the words and writes the times back itself, in one
+transaction, only if the words haven't changed meanwhile.
 
-The model is the one align.py already uses (NeMo conformer-small CTC, sherpa-onnx
-export), run directly with onnxruntime to get per-frame log-probs (40 ms frames,
-1025 BPE tokens, blank = 1024). Every word of the transcript gets a time: the text
-is given, only where it sits is found. Words are aligned in chunks; each chunk's
-audio window starts where the previous chunk's alignment ended, and the path may
-skip audio at either end of the window (free start and end), not inside it.
+    <ALIGN_PYTHON> forced_align.py <studio.db> <source> <audio-16k.wav> <out.json> [first_i last_i]
 
-Out: {"words": [[id, text, t0, t1, score, whisper_t0, whisper_t1], ...], "secs": ...}
-score: mean log-prob of the word's token frames (near 0 = clearly heard; very
+The trial's form, for score_alignment.py: reads the words from the database
+(read-only) and writes {"words": [[id, text, t0, t1, score, db_t0, db_t1], ...],
+"secs"}. Both forms give the same times.
+
+How: the model is the one align.py already uses (NeMo conformer-small CTC,
+sherpa-onnx export), run directly with onnxruntime to get per-frame log-probs
+(40 ms frames, 1025 BPE tokens, blank = 1024). Every word of the transcript
+gets a time: the text is given, only where it sits is found. Words are aligned
+in chunks; each chunk's audio window starts where the previous chunk's
+alignment ended, and the path may skip audio at either end of the window
+(free start and end), not inside it. docs/forced-alignment.md explains it;
+docs/decisions/2026-12-05-forced-aligner-choice.md has the measurements.
+
+t0: the aligned start less BIAS, the model's measured lateness (+0.055 s on
+ioh, +0.047 s on aiw against the Apple/Parakeet consensus).
+t1: where the word's sound ends. CTC marks only the frames where a word's
+pieces start, so a word would look one or two 40 ms slices long; its end is
+the first pause after its last piece, found by align.py's quiet_after (both
+bands, pauseMs from ALIGN_PAUSE_MS), capped at the next word's start.
+Words with no letters (numbers, symbols) have no pieces: they are placed
+between their neighbors, with no score.
+score: mean log-prob of the word's piece frames (near 0 = clearly heard; very
 negative = forced in where the model hears something else).
+
+Runs under word timing's own venv (ALIGN_PYTHON in serve_media.py: Python
+3.14, onnxruntime, kaldi-native-fbank, numpy), since onnxruntime has no wheels
+for the speech-tools venv's Python 3.15.
 """
 import json, os, re, sqlite3, sys, time, wave
 
@@ -24,10 +45,18 @@ import kaldi_native_fbank as knf
 import numpy as np
 import onnxruntime as ort
 
-MODEL = os.path.expanduser("~/.local/share/speech-models/sherpa-onnx-nemo-ctc-en-conformer-small")
+# align.py's quiet-finding (it imports sherpa-onnx only in its own main).
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import align  # noqa: E402
+
+MODEL = os.environ.get("CTC_MODEL", os.path.expanduser(
+    "~/.local/share/speech-models/sherpa-onnx-nemo-ctc-en-conformer-small"))
 SR, HOP = 16000, 0.04
 CHUNK = 60          # words per chunk
 PAD_BEFORE, PAD_AFTER = 0.3, 8.0
+BIAS = 0.05         # the model's late bias on word starts (seconds)
+CRAMMED_AT_END = 1.0  # a chunk whose words reach this near its window's end is aligned again, wider
+MAX_PAD_AFTER = 64.0
 
 vocab = {}
 for line in open(f"{MODEL}/tokens.txt", encoding="utf-8"):
@@ -77,7 +106,6 @@ def viterbi(lp, toks):
     T = lp.shape[0]
     NEG = -1e30
     dp = np.full(S, NEG); back = np.zeros((T, S), np.int8)  # 0 stay, 1 from s-1, 2 from s-2, 3 fresh start
-    starts = np.zeros(T, np.int64)  # unused; start handled by state 3
     best_end, best_t, best_s = NEG, 0, 0
     for t in range(T):
         e = lp[t, lab]
@@ -106,7 +134,8 @@ def viterbi(lp, toks):
     return path
 
 
-def align(audio, words, t_start, t_end, offset):
+def align_chunk(audio, words, t_start, t_end):
+    # [(first piece's start, last piece's end, score) or None] per word.
     a = audio[int(t_start * SR):int(t_end * SR)]
     lp = logprobs(a)
     toks, owner = [], []
@@ -127,13 +156,93 @@ def align(audio, words, t_start, t_end, offset):
     for k, w in enumerate(words):
         if k in frames:
             f = frames[k]
-            out.append((t_start + f[0] * HOP + offset, t_start + (f[-1] + 1) * HOP + offset, float(np.mean(scores[k]))))
+            out.append((t_start + f[0] * HOP, t_start + (f[-1] + 1) * HOP, float(np.mean(scores[k]))))
         else:
             out.append(None)
     return out
 
 
+def align_words(audio, words, log=None):
+    # words: [(id, text, t0, t1)] in order, times as hints. Returns
+    # [(t0, t1, score or None)] per word: starts less BIAS, ends in the quiet.
+    dur = len(audio) / SR
+    res = [None] * len(words)
+    if not words:
+        return res
+    pos = max(0.0, words[0][2] - 2.0)
+    for c in range(0, len(words), CHUNK):
+        ch = words[c:c + CHUNK]
+        span = max(ch[-1][3], ch[0][2]) - ch[0][2]
+        lo = max(0.0, pos - PAD_BEFORE)
+        # The window ends PAD_AFTER past where the hints put the chunk's last
+        # word. Where the hints are far early (whisper, ~12 s at ioh 144 s),
+        # the words are said past the window's end, and the search, which
+        # must place them all inside it, crams them into its last moments
+        # (2026-12-05: ioh words 401-419, 19 words in 1.7 s, said over 5.7).
+        # So a chunk whose words reach the window's end is aligned again in a
+        # window twice as long, until they stop short of it.
+        pad = PAD_AFTER
+        while True:
+            hi = min(dur, max(lo + span + pad, ch[-1][3] + pad))
+            got = align_chunk(audio, ch, lo, hi)
+            reach = max((g[1] for g in got or [] if g), default=lo)
+            if hi >= dur or reach < hi - CRAMMED_AT_END or pad >= MAX_PAD_AFTER:
+                break
+            pad *= 2
+            if log:
+                log(f"chunk {c // CHUNK}: words reach the window's end ({reach:.1f} of {hi:.1f}); widening")
+        if got:
+            for k, g in enumerate(got):
+                res[c + k] = g
+            ends = [g[1] for g in got if g]
+            if ends:
+                pos = max(ends)
+        if log:
+            log(f"chunk {c // CHUNK}: words {c}-{c + len(ch) - 1} window {lo:.1f}-{hi:.1f}")
+    # Starts, less the model's lateness, never before the previous word's.
+    starts, prev = [], 0.0
+    for r in res:
+        if r is not None:
+            prev = max(prev, r[0] - BIAS)
+        starts.append(prev if r is not None else None)
+    # Ends: the first pause after the word's last piece, before the next
+    # heard word's start (or the end of the audio).
+    bands = align.split_bands(audio, SR)
+    out = [None] * len(res)
+    nxt = dur
+    for k in range(len(res) - 1, -1, -1):
+        r = res[k]
+        if r is None:
+            continue
+        last = r[1] - HOP  # the last piece's frame
+        end = align.quiet_after(bands, SR, last, max(last, nxt)) if nxt > last else r[1]
+        out[k] = (starts[k], max(starts[k], min(end, nxt)), r[2])
+        nxt = starts[k]
+    # Words with no pieces (numbers, symbols): between their neighbors.
+    for k in range(len(out)):
+        if out[k] is None:
+            before = next((out[j][1] for j in range(k - 1, -1, -1) if out[j]), words[k][2])
+            after = next((out[j][0] for j in range(k + 1, len(out)) if out[j]), before)
+            out[k] = (before, max(before, after), None)
+    return out
+
+
+def read_wav(path):
+    with wave.open(path) as w:
+        return np.frombuffer(w.readframes(w.getnframes()), np.int16).astype(np.float32) / 32768
+
+
 def main():
+    t_begin = time.time()
+    if len(sys.argv) == 2:  # Studio's form: words on stdin, times on stdout
+        audio = read_wav(sys.argv[1])
+        words = [(w["id"], w["text"], float(w["t0"]), float(w["t1"])) for w in json.load(sys.stdin)]
+        got = align_words(audio, words)
+        for w, (t0, t1, score) in zip(words, got):
+            print(json.dumps({"id": w[0], "t0": round(t0, 3), "t1": round(t1, 3),
+                              "score": None if score is None else round(score, 3)}))
+        print(json.dumps({"done": len(words), "secs": round(time.time() - t_begin, 1)}), flush=True)
+        return
     db, source, wav, out = sys.argv[1:5]
     rng = sys.argv[5:7]
     q = "SELECT id, text, t0, t1, i FROM words WHERE source = ?"
@@ -141,35 +250,11 @@ def main():
     if rng:
         q += " AND i BETWEEN ? AND ?"; args += [int(rng[0]), int(rng[1])]
     words = sqlite3.connect(f"file:{db}?mode=ro", uri=True).execute(q + " ORDER BY i", args).fetchall()
-    with wave.open(wav) as w:
-        audio = np.frombuffer(w.readframes(w.getnframes()), np.int16).astype(np.float32) / 32768
-    dur = len(audio) / SR
-    t0 = time.time()
-    res = [None] * len(words)
-    pos = max(0.0, words[0][2] - 2.0)
-    for c in range(0, len(words), CHUNK):
-        ch = words[c:c + CHUNK]
-        span = max(ch[-1][3], ch[0][2]) - ch[0][2]
-        lo = max(0.0, pos - PAD_BEFORE)
-        hi = min(dur, max(lo + span + PAD_AFTER, ch[-1][3] + PAD_AFTER))
-        got = align(audio, ch, lo, hi, 0.0)
-        if got:
-            for k, g in enumerate(got):
-                res[c + k] = g
-            ends = [g[1] for g in got if g]
-            if ends:
-                pos = max(ends)
-        print(f"chunk {c // CHUNK}: words {c}-{c + len(ch) - 1} window {lo:.1f}-{hi:.1f}", file=sys.stderr)
-    # Words with no tokens (numbers, symbols): between their neighbours.
-    for k in range(len(res)):
-        if res[k] is None:
-            prev = next((res[j][1] for j in range(k - 1, -1, -1) if res[j]), words[k][2])
-            nxt = next((res[j][0] for j in range(k + 1, len(res)) if res[j]), prev)
-            res[k] = (prev, max(prev, nxt), None)
+    got = align_words(read_wav(wav), [w[:4] for w in words], log=lambda m: print(m, file=sys.stderr))
     json.dump({"words": [[w[0], w[1], round(r[0], 3), round(r[1], 3), None if r[2] is None else round(r[2], 3),
-                          w[2], w[3]] for w, r in zip(words, res)], "secs": round(time.time() - t0, 1)},
+                          w[2], w[3]] for w, r in zip(words, got)], "secs": round(time.time() - t_begin, 1)},
               open(out, "w"))
-    print(f"aligned {len(words)} words in {time.time() - t0:.1f}s", file=sys.stderr)
+    print(f"aligned {len(words)} words in {time.time() - t_begin:.1f}s", file=sys.stderr)
 
 
 if __name__ == "__main__":

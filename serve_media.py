@@ -2053,6 +2053,139 @@ def align_soon(source):
     threading.Thread(target=run, daemon=True).start()
 
 
+# Word timing (docs/decisions/2026-12-05-forced-aligner-choice.md): each
+# word's t0/t1 from CTC forced alignment of the transcript's own words
+# (forced_align.py, under ALIGN_PYTHON), not whisper's, which run early by up
+# to seconds. Whisper's times stay in transcript.json. A source's aligned.json
+# (beside paras.json) says it has been timed; build_words removes it.
+# The aligner reads no database: Transcribe makes the words inside one open
+# transaction (rollback journal), so another process would see the old words
+# or none, and holding the transaction through a ~40 s alignment would block
+# every write. So: snapshot the words, align with nothing open, and write the
+# times back in one transaction under TEXT_LOCK, only if the words are still
+# the snapshot's (an edit meanwhile: try again once, else wait for the next
+# start). A failure writes nothing: whisper's times stay.
+ALIGN_WORDS_LOCK = threading.Lock()  # one source aligning at a time
+aligning = set()  # sources queued or aligning
+
+
+def word_timing_ready():
+    e = next((x for x in SPEECH_ENGINES if x["name"] == "ctc"), None)
+    return bool(e) and engine_installed(e)
+
+
+def aligned_marker(source):
+    return os.path.join(transcript_folder(source), "aligned.json")
+
+
+def align_words_soon(source):
+    # In the background; a source already queued or aligning isn't queued again.
+    if source in aligning or not word_timing_ready():
+        return
+    aligning.add(source)
+
+    def run():
+        try:
+            with ALIGN_WORDS_LOCK:
+                time_words(source)
+        except Exception as e:
+            print(f"align words failed source={source} error={e}", flush=True)
+        finally:
+            aligning.discard(source)
+    threading.Thread(target=run, daemon=True).start()
+
+
+def time_words(source, tries=2):
+    wav = os.path.join(transcript_folder(source), "audio-16k.wav")
+    if not os.path.isfile(wav):
+        print(f"align words skipped source={source} reason=no audio-16k.wav", flush=True)
+        return False
+    for attempt in range(1, tries + 1):
+        if source in transcribing:
+            print(f"align words skipped source={source} reason=transcribing", flush=True)
+            return False
+        db = sqlite3.connect(DB)
+        try:
+            snap = db.execute("SELECT id, text, t0, t1 FROM words WHERE source = ? ORDER BY i", (source,)).fetchall()
+        finally:
+            db.close()
+        if not snap:
+            return False
+        push({"aligning": source, "words": len(snap)})
+        t_start = time.time()
+        r = subprocess.run([ALIGN_PYTHON, os.path.join(HERE, "forced_align.py"), wav],
+                           input=json.dumps([{"id": i, "text": t, "t0": a, "t1": b} for i, t, a, b in snap]),
+                           capture_output=True, text=True,
+                           env={**os.environ, "CTC_MODEL": CTC_MODEL,
+                                "ALIGN_PAUSE_MS": str(podcast_settings()["pauseMs"])})
+        lines = [json.loads(x) for x in r.stdout.splitlines() if x.startswith("{")]
+        times = [x for x in lines if "id" in x]
+        if r.returncode or len(times) != len(snap) or [x["id"] for x in times] != [s[0] for s in snap]:
+            err = (r.stderr.strip().splitlines() or ["no output"])[-1]
+            print(f"align words failed source={source} words={len(snap)} got={len(times)} "
+                  f"exit={r.returncode} error={err}", flush=True)
+            push({"aligning": source, "failed": err})
+            return False
+        secs = time.time() - t_start
+        with TEXT_LOCK:
+            db = sqlite3.connect(DB)
+            try:
+                now = db.execute("SELECT id, text FROM words WHERE source = ? ORDER BY i", (source,)).fetchall()
+                if now != [(s[0], s[1]) for s in snap]:
+                    changed = True
+                else:
+                    changed = False
+                    with db:  # one transaction: the times, and what was built on the old ones
+                        db.executemany("UPDATE words SET t0 = ?, t1 = ? WHERE id = ?",
+                                       [(x["t0"], x["t1"], x["id"]) for x in times])
+                        db.execute("DELETE FROM word_edges WHERE source = ?", (source,))
+                        assign_paras(db, source)
+                    paras = db.execute("SELECT count(DISTINCT para) FROM words WHERE source = ?",
+                                       (source,)).fetchone()[0]
+            finally:
+                db.close()
+        if changed:
+            print(f"align words stale source={source} attempt={attempt} (the words changed while aligning)",
+                  flush=True)
+            continue
+        # Join verdicts are keyed by word ids, which survive re-timing; their joins don't.
+        try:
+            os.remove(os.path.join(transcript_folder(source), "check.json"))
+        except OSError:
+            pass
+        moved = sum(1 for s, x in zip(snap, times) if abs(s[2] - x["t0"]) > 1)
+        json.dump({"model": os.path.basename(CTC_MODEL), "at": datetime_now(), "words": len(times),
+                   "secs": round(secs, 1)}, open(aligned_marker(source), "w"))
+        print(f"align words done source={source} words={len(times)} moved_over_1s={moved} "
+              f"paragraphs={paras} secs={secs:.1f}", flush=True)
+        push({"aligning": source, "done": True})
+        notify("words")
+        return True
+    print(f"align words gave up source={source} (the words kept changing); it runs again at the next start",
+          flush=True)
+    return False
+
+
+def align_unaligned():
+    # At startup: every transcript with words not yet timed (made before word
+    # timing, or before it was installed), one at a time in the background.
+    if not word_timing_ready():
+        return
+    db = sqlite3.connect(DB)
+    try:
+        # Only transcripts Studio made: words under a name with no transcripts
+        # row (ioh-3 has 9,088 stray "ioh" words beside ioh.mp4's) would share
+        # the real one's folder, and so its aligned.json.
+        sources = [r[0] for r in db.execute(
+            "SELECT t.source FROM transcripts t WHERE t.status = 'done' "
+            "AND EXISTS (SELECT 1 FROM words w WHERE w.source = t.source)")]
+    finally:
+        db.close()
+    for s in sources:
+        if not os.path.isfile(aligned_marker(s)):
+            align_words_soon(s)
+
+
 def transcribe_model():
     if os.environ.get("WHISPER_MODEL"):
         return os.environ["WHISPER_MODEL"]
@@ -2143,6 +2276,7 @@ def run_transcript(source, path, prompt, model):
         print(f"transcribe failed source={source} error={e}", flush=True)
         finish(f"failed: {e}")
         return
+    align_words_soon(source)  # word times by the sound, in the background (after the words are committed)
     try:
         if podcast_settings()["opinionsOnTranscribe"] == "1":
             queue_opinions(source)
@@ -2436,10 +2570,11 @@ def build_words(db, source):
     db.execute("DELETE FROM words WHERE source = ?", (source,))
     db.execute("DELETE FROM transcript_edits WHERE source = ?", (source,))
     db.execute("DELETE FROM word_edges WHERE source = ?", (source,))
-    try:
-        os.remove(os.path.join(transcript_folder(source), "check.json"))
-    except OSError:
-        pass
+    for name in ("check.json", "aligned.json"):  # new words: not yet timed (align_words)
+        try:
+            os.remove(os.path.join(transcript_folder(source), name))
+        except OSError:
+            pass
     db.executemany("INSERT INTO words (source, i, t0, t1, text) VALUES (?, ?, ?, ?, ?)",
                    [(source, i, w[0], max(w[0], w[1]), w[2]) for i, w in enumerate(words)])
     assign_paras(db, source)
@@ -5011,6 +5146,9 @@ def run_engine_queue():
             install_engine(e)
             ENGINE_FAILED.pop(name, None)
             print(f"engine installed name={name} secs={time.time() - started:.0f}", flush=True)
+            if e.get("alignVenv"):
+                ALIGN_READY.clear()
+                align_unaligned()  # time the transcripts made without it
         except Exception as ex:
             ENGINE_FAILED[name] = str(ex) or type(ex).__name__
             print(f"engine install failed name={name} error={ex}", flush=True)
@@ -9028,5 +9166,6 @@ with sqlite3.connect(DB) as _db:
     _db.execute("UPDATE transcripts SET status = 'failed: the server stopped while it ran' WHERE status = 'running'")
 backfill_studio_files()
 resume_engine_queue()  # installs a restart cut off (speech engines)
+align_unaligned()  # transcripts not yet timed by word timing, in the background
 threading.Thread(target=watch_changes, daemon=True).start()
 serve()
