@@ -2802,27 +2802,35 @@ def apply_text_edit(db, source, text, para=None):
             "corrected": len(changes["corrected"]), "ignored": ignored}
 
 
-def replace_words(db, source, before, after):
+def replace_words(db, source, before, after, dry=False):
     # The Workspace's Replace (podcast-search-replace): every run of kept
     # words reading `before` (whole words, any case) is corrected to `after`
     # as typed, word for word, so each keeps its time and audio, as a
     # correction typed into a paragraph does. Punctuation and a possessive
     # stay: "Quadri," -> "Clawdrey,", "Quadri's" -> "Clawdrey's". One Undo
-    # step for all of it. Cut words are left alone.
+    # step for all of it. Cut words are left alone. `places` counts the
+    # matching runs. dry (replace-from-selection): the same matching with
+    # nothing recorded, so Replace everywhere… shows exactly what Replace
+    # will change before After is typed (after may be empty then).
     bw, aw = before.split(), after.split()
     if not bw:
         return {"error": "Type what to replace."}
+    if dry and not aw:
+        aw = bw
     if len(bw) != len(aw):
         return {"error": "Before and after need the same number of words, so each keeps its time."}
     pats = [re.compile(r"^(\W*)" + re.escape(w) + r"(?!\w)(.*)$", re.I | re.S) for w in bw]
     kept = db.execute("SELECT id, coalesce(shown, text), text, para FROM words "
                       "WHERE source = ? AND kept = 1 ORDER BY i", (source,)).fetchall()
-    corrected, paras, i = [], set(), 0
+    corrected, paras, places, i = [], set(), 0, 0
     while i <= len(kept) - len(bw):
         ms = [p.match(kept[i + k][1]) for k, p in enumerate(pats)]
         if not all(ms):
             i += 1
             continue
+        places += 1
+        if dry:
+            paras.add(kept[i][3])
         for k, m in enumerate(ms):
             word_id, shown, text, para = kept[i + k]
             typed = m.group(1) + aw[k] + m.group(2)
@@ -2830,10 +2838,12 @@ def replace_words(db, source, before, after):
                 corrected.append([word_id, shown if shown != text else None, None if typed == text else typed])
                 paras.add(para)
         i += len(bw)
+    if dry:
+        return {"places": places, "paragraphs": len(paras), "replaced": 0}
     if corrected:
         record_text_change(db, source, {"cut": [], "restored": [], "corrected": corrected,
                                         "before": before, "after": after}, reason="replace")
-    return {"replaced": len(corrected), "paragraphs": len(paras)}
+    return {"replaced": len(corrected), "paragraphs": len(paras), "places": places}
 
 
 def spread_correction(db, source, ids, words):
@@ -6419,9 +6429,16 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             elif op == "replace":
                 if not isinstance(body.get("before"), str) or not isinstance(body.get("after"), str):
                     return self.send_json(400, {"error": "expected {source, before, after}"})
-                result = replace_words(db, source, body["before"].strip(), body["after"].strip())
+                dry = bool(body.get("dryRun"))
+                result = replace_words(db, source, body["before"].strip(), body["after"].strip(), dry=dry)
                 if "error" in result:
                     return self.send_json(400, result)
+                if dry:
+                    # Nothing changed: answer now, without the words push
+                    # (the page would refetch for nothing on every offer).
+                    print(f"replace dry source={source} before={body['before'].strip()!r} "
+                          f"places={result['places']} paragraphs={result['paragraphs']}", flush=True)
+                    return self.send_json(200, result)
             elif op == "correct":
                 # {ids, words}: kept words read as words, however many (an
                 # opinion row's Use this; spread_correction), times kept. With

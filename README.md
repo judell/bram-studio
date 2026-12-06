@@ -145,8 +145,9 @@ podcast.
   left follows it; play the video yourself and it takes over the sound. **Undo** and
   **Redo** work across all paragraphs. Each paragraph has **Elide N tics**, which cuts its
   fillers ("um", "uh", and any you add in Settings, such as "you know") and stutters ("and, and") in one step, and **Restore
-  tics**. **Replace** changes a word or phrase everywhere it's kept (matched in any case),
-  each word keeping its time, as one step **Undo** takes back. **Cuts** (folded) lists what
+  tics**. To change a word or phrase everywhere it's kept, select it in a paragraph and
+  click **Replace everywhere…** on the card: it says how many places match (in any case),
+  and what you type replaces them all, each word keeping its time, as one step **Undo** takes back. **Cuts** (folded) lists what
   was taken out. Paragraph breaks are set once from all
   the words and never move.
 - **Where a cut falls:** whisper's word times can be off by up to a second, so each cut's

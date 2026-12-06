@@ -165,25 +165,53 @@
         toast.error(e.message);
       }
     }
-    // Replace (podcast-search-replace): every "before" in the kept words,
-    // any case, becomes "after" as typed, each word keeping its time; one
-    // Undo takes it all back. The text refreshes through the words push.
-    function replaceWords() {
-      const before = (replaceBefore.value || '').trim();
-      const after = (replaceAfter.value || '').trim();
-      if (!before) return;
+    // Replace (podcast-search-replace, replace-from-selection): every
+    // "before" in the kept words, any case, becomes "after" as typed, each
+    // word keeping its time; one Undo takes it all back. It starts from a
+    // selection in a card: Replace everywhere… on the card's line (never
+    // selecting alone: a selection is also for editing, playing and
+    // samples). Called from inside the list with everything it needs
+    // (#3940). The text refreshes through the words push.
+    // A selection as Before: whitespace collapsed, punctuation off both ends
+    // ("Quadri," -> "Quadri"; the server keeps each word's own punctuation).
+    function replaceText(s) {
+      return String(s || '').split(/\s+/).join(' ').replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
+    }
+    // The offer: a dry run, so the line shows exactly what Replace will
+    // change. {before, places, paragraphs} or {before, error}.
+    function replaceOffer(src, para, before) {
       try {
-        const r = post('/transcripts/replace', { source, before, after });
+        const r = post('/transcripts/replace', { source: src, before, after: '', dryRun: true });
+        post('/podcast/log', { ev: 'replace-offer', para, text: before, places: r.places, paragraphs: r.paragraphs });
+        return { before, places: r.places, paragraphs: r.paragraphs };
+      } catch (e) {
+        return { before, places: 0, paragraphs: 0, error: e.message };
+      }
+    }
+    // Replace itself: true when the line can close. how: 'button' or
+    // 'enter', logged first so a Replace that does nothing shows which path
+    // ran and what After held (2026-12-05: a click did nothing, and neither
+    // replace nor the server's text line was logged).
+    function replaceWords(src, para, before, after, how) {
+      after = String(after || '').trim();
+      post('/podcast/log', { ev: 'replace-submit', para, how, before, after });
+      if (!after) {
+        toast('Type what to replace “' + before + '” with');
+        return false;
+      }
+      try {
+        const r = post('/transcripts/replace', { source: src, before, after });
+        post('/podcast/log', { ev: 'replace', para, before, after, replaced: r.replaced, places: r.places });
         if (r.replaced) {
           toast.success('Replaced ' + r.replaced + (r.replaced === 1 ? ' word' : ' words') + ' in '
             + r.paragraphs + (r.paragraphs === 1 ? ' paragraph' : ' paragraphs'));
-          replaceBefore.setValue('');
-          replaceAfter.setValue('');
         } else {
-          toast('No “' + before + '” to replace');
+          toast('Every “' + before + '” already reads “' + after + '”');
         }
+        return true;
       } catch (e) {
         toast.error(e.message);
+        return false;
       }
     }
     function undoText() { stepText('/transcripts/undo'); }
@@ -755,14 +783,6 @@
             </VStack>
         <Text when="{view === 'Transcript'}" variant="secondary"
           value="whisper's segments, with their times: click a time to play from there." />
-        <!-- Replace across every paragraph (podcast-search-replace), between
-             Samples and Cuts: a misheard name fixed once, as corrections. -->
-        <HStack when="{view === 'Edit text' &amp;&amp; transcribed()}" verticalAlignment="center">
-          <TextBox id="replaceBefore" placeholder="Before" width="*" />
-          <TextBox id="replaceAfter" placeholder="After" width="*" />
-          <Button label="Replace" variant="outlined" enabled="{!!(replaceBefore.value || '').trim()}"
-            onClick="replaceWords()" />
-        </HStack>
         <!-- The cuts: what was taken out, for interest, folded at first
              (2026-11-14: "not super valuable, but slightly interesting").
              No Restore here: typing words back, Undo, or a paragraph's
@@ -952,7 +972,7 @@
                (podcast-page: current). -->
           <VStack paddingBottom="$space-3" var.draft="{$item.text}" var.anchor="{null}" var.focus="{null}" var.marks="{null}"
             var.roster="{$item.speakers || []}" var.findHit="{!!fp().hits[String($item.para)]}"
-            var.editReady="{false}" var.skipNext="{false}">
+            var.editReady="{false}" var.skipNext="{false}" var.selText="{''}" var.rep="{null}" var.repAfter="{''}">
           <!-- Selected vs editing (workspace-selected-vs-editing-look;
                2026-11-18: "we now select an item in the workspace with a
                click and then require a second click to get into editing
@@ -992,6 +1012,7 @@
                   if (!sel || !(sel.text || '').trim() || sel.startIndex === null || !sel.startItem || !sel.endItem) return;
                   anchor = sel.startItem.id;
                   focus = sel.endItem.id;
+                  selText = sel.text;
                   Actions.callApi({ url: window.STUDIO_API + '/podcast/log', method: 'post', invalidates: [],
                                     body: { ev: 'select', from: anchor, to: focus, text: sel.text } });
                 }">
@@ -1009,10 +1030,10 @@
                   onClick="
                     Actions.callApi({ url: window.STUDIO_API + '/podcast/log', method: 'post', invalidates: [],
                                       body: { ev: 'tag', speaker: $item.id, anchor, focus } });
-                    tagRange(source, anchor, focus, $item.id); anchor = null; focus = null;
+                    tagRange(source, anchor, focus, $item.id); anchor = null; focus = null; selText = '';
                   " />
               </Items>
-              <Button size="xs" variant="ghost" label="Cancel" onClick="anchor = null; focus = null" />
+              <Button size="xs" variant="ghost" label="Cancel" onClick="anchor = null; focus = null; selText = ''" />
             </HStack>
             <!-- Where the caret lands, the player under the box goes: to the
                  start of the word it's in, in the paragraph's edited audio
@@ -1060,6 +1081,9 @@
               readOnly="{!editReady}"
               onSelectionDidChange="(sel) => {
                 if (!sel) return;
+                // The selected words, for the card's Replace everywhere…
+                // (replace-from-selection); a bare caret clears them.
+                selText = sel.start !== sel.end ? (draft || '').slice(Math.min(sel.start, sel.end), Math.max(sel.start, sel.end)) : '';
                 if (!editReady) {
                   if (skipNext) {
                     skipNext = false;
@@ -1129,6 +1153,17 @@
                 videoCmd = s ? { para: $item.para, play: true, from: s.from, to: s.to, n: Date.now() }
                              : { para: $item.para, play: true, n: Date.now() };
               " />
+            <!-- Replace everywhere… (replace-from-selection): offered while
+                 this card has selected words, in either mode; selecting alone
+                 does nothing more (2026-12-05: "That assumes that the only
+                 purpose of selection is search and replace"). A click on it
+                 blurs the box, which saves an edited draft first. If a
+                 selection offers more actions later, this becomes a
+                 DropdownMenu. -->
+            <Button when="{!rep &amp;&amp; !!replaceText(selText)}" size="xs" variant="ghost"
+              label="Replace everywhere…"
+              tooltip="{'Replace “' + replaceText(selText) + '” in every paragraph'}"
+              onClick="rep = replaceOffer(source, $item.para, replaceText(selText))" />
             <Text when="{!tagMode}" variant="secondary" fontSize="$fontSize-sm"
               value="{editReady ? 'Editing · saves when you click outside' : 'Click the text to edit'}" />
             <!-- The same line in Samples (workspace-samples-hint-edit-text;
@@ -1146,6 +1181,40 @@
                   setSamples(false);
                 " />
             </HStack>
+            <!-- The replace line (replace-from-selection): what the dry run
+                 found, then After. Enter submits: a TextArea in a Form
+                 (howto submit-a-form-from-a-custom-button; TextBox has no
+                 Enter event). Replace and Undo work as the old Before /
+                 After row did: one step for every place. -->
+            <VStack when="{!!rep &amp;&amp; currentPara === $item.para}" gap="$space-1">
+              <Text when="{!!rep &amp;&amp; !rep.error &amp;&amp; rep.places > 0}" fontSize="$fontSize-sm"
+                value="{rep ? 'Replace “' + rep.before + '” (' + rep.places + (rep.places === 1 ? ' place' : ' places') + ' in '
+                        + rep.paragraphs + (rep.paragraphs === 1 ? ' paragraph' : ' paragraphs') + ') with:' : ''}" />
+              <Text when="{!!rep &amp;&amp; !rep.error &amp;&amp; rep.places === 0}" variant="secondary" fontSize="$fontSize-sm"
+                value="{rep ? 'No kept “' + rep.before + '” to replace (cut words are left alone).' : ''}" />
+              <Text when="{!!rep &amp;&amp; !!rep.error}" variant="secondary" fontSize="$fontSize-sm" value="{rep ? rep.error : ''}" />
+              <!-- Replace is a plain button with its own onClick, so it
+                   doesn't depend on the Form's submit; Enter does. After's
+                   text is the row's repAfter (onDidChange), not read off the
+                   box. -->
+              <Form when="{!!rep &amp;&amp; !rep.error &amp;&amp; rep.places > 0}"
+                onSubmit="() => {
+                  if (replaceWords(source, $item.para, rep.before, repAfter, 'enter')) { rep = null; selText = ''; repAfter = ''; }
+                }">
+                <TextArea rows="1" autoFocus="true" enterSubmits="true" placeholder="After"
+                  onDidChange="(v) => repAfter = v" />
+                <property name="buttonRowTemplate">
+                  <HStack gap="$space-1">
+                    <Button type="button" size="xs" variant="outlined" label="Replace"
+                      onClick="if (replaceWords(source, $item.para, rep.before, repAfter, 'button')) { rep = null; selText = ''; repAfter = ''; }" />
+                    <Button type="button" size="xs" variant="ghost" label="Cancel"
+                      onClick="post('/podcast/log', { ev: 'replace-cancel', para: $item.para, text: rep ? rep.before : '' }); rep = null; repAfter = ''" />
+                  </HStack>
+                </property>
+              </Form>
+              <Button when="{!!rep &amp;&amp; (!!rep.error || rep.places === 0)}" size="xs" variant="ghost" label="Close"
+                onClick="rep = null" />
+            </VStack>
             <HStack verticalAlignment="center" gap="$space-2" wrapContent="true">
               <Text variant="secondary" when="{$item.cut > 0}" value="{$item.cut + ' words cut'}" />
               <Text variant="secondary" when="{$item.other > 0}"
