@@ -23,6 +23,12 @@ The history of why is the point.
 
 ## Index
 
+- [2026-12-05 — Studio's Settings gets Expand all, as Bram's does](2026-12-05-settings-expand-all.md)
+- [2026-12-05 — Cut edges go between aligned words](2026-12-05-cut-edges-between-aligned-words.md)
+- [2026-12-05 — Paragraph pause is 1.5 s now that pauses are real](2026-12-05-paragraph-pause-1-5s.md)
+- [2026-12-05 — Re-timing a transcript may move its paragraph breaks](2026-12-05-retiming-moves-paragraph-breaks.md)
+- [2026-12-05 — The aligner never touches the database](2026-12-05-aligner-never-touches-db.md)
+- [2026-12-05 — Word timing runs in its own Python 3.14 venv](2026-12-05-word-timing-own-venv.md)
 - [2026-12-05 — Word times come from CTC forced alignment, not from whisper](2026-12-05-forced-aligner-choice.md)
 - [2026-12-05 — Other readings are listed on the selected card, where two or more engines agree](2026-12-05-other-readings-on-the-card.md)
 - [2026-12-05 — New project offers each speech engine as a choice, with an info dialog giving provenance](2026-12-05-new-project-engine-choices.md)

@@ -3,7 +3,8 @@
 Status: decided and adopted 2026-12-05 · revisit when a project needs a different version of an engine than another project uses
 
 **Question:** Where do the speech engines (the whisper models, Parakeet,
-Apple, cut edges, speaker ID) get set up, and do they belong to a project?
+Apple, Word timing (formerly cut edges), speaker ID) get set up, and do
+they belong to a project?
 
 **Decision:** Studio installs them itself: at New project, and midstream
 from Settings › Speech engines. They're machine-wide files under
@@ -38,6 +39,15 @@ happen midstream."
   was the agent's reasoning when the work was handed over; Jon didn't rule
   on it in his own words.
 </details>
+
+**Update 2026-12-05: Cut edges became Word timing.** Once the CTC model
+times every word (`2026-12-05-forced-aligner-choice.md`), the engine with
+id `ctc` is relabelled **Word timing**, and its text says what you lose
+without it. One entry, not two: cut edges now come from the aligned
+times, so nobody can want one without the other. It uses the same model
+(`CTC_MODEL`), counts as installed only when its own venv imports its
+packages (`2026-12-05-word-timing-own-venv.md`), and is offered for
+podcasts only. Jon: "Let's not worry about screencasts for now." `61a312c`.
 
 **Revisit when:** a project needs a different version of an engine than
 another project uses.

@@ -44,5 +44,15 @@ caret. Jon, 2026-12-05 (session `f08983d2`):
 - **A count on the card ("15 other readings").** Nothing to act on.
 </details>
 
+**Update 2026-12-05: Play uses the transcript's own times once timed.**
+On a source timed by Word timing, a replacement reading plays by its
+words' `t0`/`t1`, every reading is playable, and no cut is "crammed", so
+the ⓘ dialog and the crammed hint don't appear. Insertions keep the
+engines' times (they have no transcript words), and untimed sources keep
+the old path; `/transcripts/cliptimes` serves both. Jon: "seems good!"
+ioh after re-timing: 0 of 58 readings unplayable, 0 crammed. Not chosen:
+removing the engine-time path, which would leave insertions unplayable.
+`777859a`.
+
 **Revisit when:** a reading only one engine heard turns out to be one we
 needed.
