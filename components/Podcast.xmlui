@@ -22,7 +22,7 @@
      there's a use for them.) -->
 <Component name="Podcast"
   var.source="{($props.sources || [])[0] || ''}" var.currentId="{null}" var.progress="{null}" var.checkBusy="{false}" var.checkProgress="{null}" var.opinionBusy="{false}" var.opinionProgress="{null}"
-  var.tagMode="{false}" var.project="{$props.project || ''}" var.openCut="{null}" var.openSample="{null}" var.jumped="{false}" var.view="{$props.view || 'Edit text'}" var.currentPara="{null}" var.videoSeek="{null}" var.rawPlace="{null}" var.samplesHold="{null}"
+  var.tagMode="{false}" var.project="{$props.project || ''}" var.openCut="{null}" var.openSample="{null}" var.jumped="{false}" var.view="{$props.view || 'Edit text'}" var.currentPara="{null}" var.videoSeek="{null}" var.rawPlace="{null}" var.samplesHold="{null}" var.sampleSel="{null}"
   var.videoPara="{null}" var.parasSeen="{null}" var.videoPlaying="{false}" var.videoCmd="{null}" var.stopAt="{null}" var.stopFrom="{null}"
   var.findText="{''}" var.findNeedle="{''}" var.findCursor="{0}">
 
@@ -95,6 +95,7 @@
       const p = window.studioMarkCard(currentPara);
       const k = p !== null && paras.value ? paras.value.findIndex((x) => x.para === p) : -1;
       samplesHold = p !== null && k >= 0 ? { para: p, k: k, tries: 0 } : null;
+      sampleSel = null;
       tagMode = v;
     }
     // Find (find-in-long-views): one find state, for whichever list the
@@ -237,6 +238,13 @@
       const x = (roster || []).find((r) => r.id === id);
       return x ? x.name : 'a deleted speaker';
     }
+    // The Samples selection: one for the page, {para, anchor, focus} or
+    // null, not row vars. The card list is virtualized (789760f), so a card
+    // can be redrawn at any time, and a redraw resets its row vars: the
+    // "Sample for" row vanished seconds after a selection (2026-12-07,
+    // samples-selection-log). selA / selF give a paragraph's ends, or null.
+    function selA(p) { return sampleSel !== null && sampleSel.para === p ? sampleSel.anchor : null; }
+    function selF(p) { return sampleSel !== null && sampleSel.para === p ? sampleSel.focus : null; }
     // A word inside the row's selection (word ids rise with position).
     function inRange(id, a, b) {
       if (a === null) return false;
@@ -917,7 +925,7 @@
                Tabs, and this list has been outside the Tabs since the
                splitter layout. Each assignment logs what it reads back
                (podcast-page: current). -->
-          <VStack paddingBottom="$space-3" var.draft="{$item.text}" var.anchor="{null}" var.focus="{null}" var.marks="{null}"
+          <VStack paddingBottom="$space-3" var.draft="{$item.text}" var.pk="{$item.para}" var.marks="{null}"
             var.roster="{$item.speakers || []}" var.findHit="{!!fp().hits[String($item.para)]}"
             var.editReady="{false}" var.skipNext="{false}" var.selText="{''}" var.rep="{null}" var.repAfter="{''}">
           <!-- Selected vs editing (workspace-selected-vs-editing-look;
@@ -949,38 +957,50 @@
                  across words (or double-clicking one) selects a stretch:
                  Items reports its end words (textSelectionDidChange,
                  xmlui-org/xmlui#3959, a candidate build in vendor/), which
-                 become the row's anchor and focus, and the line under the
+                 become the page's sampleSel (not row vars: a virtualized
+                 card redraw reset them), and the line under the
                  paragraph offers the speakers. Plain Text, not Link: links
                  drag instead of selecting. Each selection is logged
                  (podcast-page: select). -->
             <HStack when="{tagMode}" wrapContent="true" gap="$space-1">
               <Items data="{$item.wl || []}"
                 onTextSelectionDidChange="(sel) => {
-                  if (!sel || !(sel.text || '').trim() || sel.startIndex === null || !sel.startItem || !sel.endItem) return;
-                  anchor = sel.startItem.id;
-                  focus = sel.endItem.id;
+                  const ok = !!(sel &amp;&amp; (sel.text || '').trim() &amp;&amp; sel.startIndex !== null &amp;&amp; sel.startItem &amp;&amp; sel.endItem);
+                  // samples-selection-log: every call, before the early return.
+                  Actions.callApi({ url: window.STUDIO_API + '/podcast/log', method: 'post', invalidates: [],
+                                    body: { ev: 'select-seen', para: $item.para, accepted: ok,
+                                            text: sel ? (sel.text || '').replace(/\s+/g, ' ').slice(0, 40) : null,
+                                            startIndex: sel ? sel.startIndex : null, endIndex: sel ? sel.endIndex : null,
+                                            start: sel &amp;&amp; sel.startItem ? sel.startItem.id : null,
+                                            end: sel &amp;&amp; sel.endItem ? sel.endItem.id : null } });
+                  if (!ok) return;
+                  sampleSel = { para: $item.para, anchor: sel.startItem.id, focus: sel.endItem.id };
                   selText = sel.text;
                   Actions.callApi({ url: window.STUDIO_API + '/podcast/log', method: 'post', invalidates: [],
-                                    body: { ev: 'select', from: anchor, to: focus, text: sel.text } });
+                                    body: { ev: 'select', from: sel.startItem.id, to: sel.endItem.id, text: sel.text } });
                 }">
                 <Text value="{$item.w}"
                   textDecorationLine="{$item.h === 'tag' &amp;&amp; $item.s !== null ? 'underline' : 'none'}"
                   textDecorationColor="$textColor-secondary" textDecorationThickness="1px" textUnderlineOffset="4px"
                   tooltip="{$item.h === 'tag' &amp;&amp; $item.s !== null ? 'Sample: ' + nameOf(roster, $item.s) : undefined}"
-                  backgroundColor="{inRange($item.id, anchor, focus) ? '$color-primary-100' : (findHit &amp;&amp; window.studioFindWordHit($item.w, findNeedle) ? '$color-primary-200' : 'transparent')}" />
+                  backgroundColor="{inRange($item.id, selA(pk), selF(pk)) ? '$color-primary-100' : (findHit &amp;&amp; window.studioFindWordHit($item.w, findNeedle) ? '$color-primary-200' : 'transparent')}" />
               </Items>
             </HStack>
-            <HStack when="{tagMode &amp;&amp; anchor !== null &amp;&amp; focus !== null}" verticalAlignment="center" wrapContent="true">
+            <!-- samples-selection-log: when the Sample for row comes and goes. -->
+            <ChangeListener listenTo="{tagMode &amp;&amp; selA($item.para) !== null}"
+              onDidChange="(c) => Actions.callApi({ url: window.STUDIO_API + '/podcast/log', method: 'post', invalidates: [],
+                                                   body: { ev: 'sample-row', para: $item.para, shown: c.newValue, anchor: selA($item.para), focus: selF($item.para) } })" />
+            <HStack when="{tagMode &amp;&amp; selA($item.para) !== null}" verticalAlignment="center" wrapContent="true">
               <Text variant="secondary" value="Sample for:" />
               <Items data="{$item.speakers || []}">
                 <Button size="xs" variant="outlined" label="{$item.name}"
                   onClick="
                     Actions.callApi({ url: window.STUDIO_API + '/podcast/log', method: 'post', invalidates: [],
-                                      body: { ev: 'tag', speaker: $item.id, anchor, focus } });
-                    tagRange(source, anchor, focus, $item.id); anchor = null; focus = null; selText = '';
+                                      body: { ev: 'tag', speaker: $item.id, anchor: selA(pk), focus: selF(pk) } });
+                    tagRange(source, selA(pk), selF(pk), $item.id); sampleSel = null; selText = '';
                   " />
               </Items>
-              <Button size="xs" variant="ghost" label="Cancel" onClick="anchor = null; focus = null; selText = ''" />
+              <Button size="xs" variant="ghost" label="Cancel" onClick="sampleSel = null; selText = ''" />
             </HStack>
             <!-- Where the caret lands, the player under the box goes: to the
                  start of the word it's in, in the paragraph's edited audio
@@ -1086,9 +1106,9 @@
             <HStack when="{currentPara === $item.para}" verticalAlignment="center" gap="$space-1" wrapContent="true">
             <Button when="{$item.kept > 0}" size="xs" variant="ghost"
               icon="{videoPlaying ? 'pause' : 'play'}"
-              label="{videoPlaying ? 'Pause' : (tagMode &amp;&amp; anchor !== null &amp;&amp; focus !== null ? 'Play selection' : 'Play')}"
+              label="{videoPlaying ? 'Pause' : (tagMode &amp;&amp; selA($item.para) !== null ? 'Play selection' : 'Play')}"
               onClick="
-                if (videoPlaying || !tagMode || anchor === null || focus === null) {
+                if (videoPlaying || !tagMode || selA($item.para) === null) {
                   videoCmd = { para: $item.para, play: !videoPlaying, n: Date.now() };
                   return;
                 }
@@ -1096,7 +1116,7 @@
                   marks = Actions.callApi({ url: window.STUDIO_API + '/transcripts/marks?source=' + encodeURIComponent(source) + '&amp;para=' + $item.para,
                                             method: 'get', invalidates: [] }) || [];
                 }
-                const s = selectionTimes(marks, anchor, focus);
+                const s = selectionTimes(marks, selA($item.para), selF($item.para));
                 videoCmd = s ? { para: $item.para, play: true, from: s.from, to: s.to, n: Date.now() }
                              : { para: $item.para, play: true, n: Date.now() };
               " />
