@@ -99,10 +99,14 @@ transcript's own times (`777859a`).
   |---|---|---|---|
   | ioh | 0.050 s | 0.128 s | 0.1% |
   | aiw | 0.051 s | 0.134 s | 0.1% |
+  | aiw-2, stored (2026-12-07) | 0.050 s | 0.135 s | 0.2% |
 
   ioh's figures are from the times Studio stored. aiw's are from the
-  same code run on its database outside Studio; Studio re-times aiw when
-  its project is next opened. Both are inside the revisit line's 1%.
+  same code run on its database outside Studio. aiw-2 (another project
+  on the same recording, 8,931 words) is the times Studio stored when
+  the project was opened on 2026-12-07: 93 s, slower than ioh's 39 s
+  with the project's video loading alongside. All are inside the revisit
+  line's 1%.
 - **Still open:** short words between two touching joins ("Been", ioh
   2:04) get too narrow a cut, because CTC gives no real word lengths.
   This is the "word lengths" half of the revisit line.

@@ -728,7 +728,7 @@ def read_settings():
 PODCAST_SETTINGS = {
     "pauseMs": (80, 20, 500),  # quiet must last this long to count as a pause between words (align.py)
     "fadeMs": (10, 0, 100),  # the fade at each join when an edit is played
-    "paragraphPauseS": (0.5, 0.1, 5.0),  # a sentence ending in a pause this long ends a paragraph
+    "paragraphPauseS": (1.5, 0.1, 5.0),  # a sentence ending in a pause this long ends a paragraph (1.5 s on aligned times: docs/decisions/2026-12-05-paragraph-pause-1-5s.md)
     "paragraphWords": (120, 20, 1000),  # ...and so does any sentence once a paragraph has this many words
     # Voiceprints (voiceprint.py): how much audio each voiceprint is taken
     # from and how far apart, the shortest run of words left as its own

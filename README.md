@@ -178,7 +178,7 @@ podcast.
   shows what changed between two of them, for instance after adding samples.
   **Remake** is dimmed when nothing would change. **Download Markdown** saves a version.
 - **Settings › Podcast editing:** the shortest pause between words (80 ms), the fade at
-  each cut (10 ms), when a paragraph breaks (a 0.5 s pause, or past 120 words), the word
+  each cut (10 ms), when a paragraph breaks (a 1.5 s pause, or past 120 words), the word
   lists Elide tics uses, and **Who's speaking**: how much speech each voice judgment hears,
   how often one is made, the shortest turn, how far a change of speaker may move, and how
   much sample each speaker needs. Each says what you'd notice; to see a change's effect,
