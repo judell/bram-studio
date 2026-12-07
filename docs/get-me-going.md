@@ -60,7 +60,7 @@ step**: the core tier, and transcription (both genres want it early). One
 or two sentences — what works now, and the first missing thing they'd
 notice — never a wall of everything absent.
 
-- The optional podcast tiers (cut-edge alignment, speaker matching) come
+- The optional podcast tiers (word timing, speaker matching) come
   up when the user starts a podcast project or asks; the features
   themselves flag their absence in context.
 - Never volunteer the `remix_take.py --regate` / VAD tier; it matters only
@@ -77,9 +77,10 @@ The full map — for answering, not for reciting:
 - **Naming takes and transcription:** `whisper-cli` and a model in
   `~/.local/share/whisper-models/` (`ggml-small.en.bin` at minimum;
   `ggml-large-v3-turbo` preferred for podcasts).
-- **Podcast cut-edge alignment** (optional; without it, edges fall back to
-  whisper's times and are flagged): the venv at `~/.local/share/bram-studio/venv`
-  with sherpa-onnx and numpy, and the CTC model under
+- **Podcast word timing** (optional; without it, words keep whisper's times and
+  cut edges are placed by re-recognizing the audio around them): a Python 3.14
+  venv at `~/.local/share/bram-studio/venv-align` with onnxruntime,
+  kaldi-native-fbank and numpy, and the CTC model under
   `~/.local/share/speech-models/`.
 - **Final transcript speaker matching** (optional; the route refuses politely
   without it): `nemo_en_titanet_small.onnx` in `~/.local/share/speech-models/`.

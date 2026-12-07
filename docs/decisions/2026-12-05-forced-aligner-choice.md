@@ -1,6 +1,6 @@
 # Word times come from CTC forced alignment, not from whisper
 
-Status: decided 2026-12-05, not yet built · revisit if the compiled CTC aligner misplaces more than about 1% of words by over a second, or if word lengths matter in use
+Status: decided 2026-12-05 · built 2026-12-05 (`97db194`) · revisit if the built CTC aligner misplaces more than about 1% of words by over a second, or if word lengths matter in use
 
 **Question:** Whisper's word times are wrong in every whisper model
 measured. Where should Studio's word times come from: another engine's
@@ -29,8 +29,10 @@ engines that agree within 0.09 s median), over whole recordings: `ioh`
 | | ioh typical error | ioh > 1 s off | aiw typical error | aiw > 1 s off | one recording |
 |---|---|---|---|---|---|
 | whisper large-v3-turbo | 0.48 s early | 17.3% | 0.28 s early | 9.4% | |
-| CTC forced alignment | 0.064 s | 0.2% | 0.061 s | 0.1% | ~8.5 min (Python prototype) |
+| CTC forced alignment | 0.064 s | 0.2% | 0.061 s | 0.1% | ~8.5 min (Python prototype)¹ |
 | MFA (sherpa-onnx), 5–15 s windows | 0.061 s | 1.3% | 0.066 s | 2.5% | ~20 s |
+
+¹ The same code takes about 40 s; see the update below.
 
 - **Every whisper model is off**, not just turbo. On aiw's first 12:40:
   turbo 0.28 s early (6.9% > 1 s), small.en 0.15 s (4.6%), large-v3
@@ -72,12 +74,39 @@ engines that agree within 0.09 s median), over whole recordings: `ioh`
   in `fc1fc9a`, AGPL); Gentle and aeneas (abandoned).
 </details>
 
-**Next:** building it into Studio is its own item: align after
-transcribing (and after Use this or a typed correction changes words),
-store the times on `words`, rebuild paragraph edges and clips from them,
-and compile the search so a recording takes seconds, not minutes. Then
-Other readings' Play can use the transcript's own times again, and
-"playable: false" goes.
+<details>
+<summary><b>Update 2026-12-05: built</b></summary>
+
+`time_words` in `serve_media.py` times
+every word of a source after Transcribe, at startup for a transcript not
+yet timed, and after Word timing installs (`97db194`). Cut edges go
+between the aligned words (`328de06`), and Other readings play by the
+transcript's own times (`777859a`).
+
+- **Speed: nothing was compiled.** The unchanged code, in Word timing's
+  Python 3.14 venv, timed ioh (48 min, 9,088 words) in 33.6 s and aiw
+  (54 min, 9,116 words) in 40.2 s. The model is 28.2 s of ioh's time and
+  the search 1.2 s, so compiling the search would save almost nothing.
+  The prototype's 8.5 min was most likely a busy machine: whisper
+  large-v3 was transcribing aiw during both trial runs. (The dropped
+  `forced-align-fast` item.)
+- **Accuracy, after one fix:** a chunk crammed at the end of its window
+  (where whisper's times ran about 12 s early) is aligned again in a
+  wider window. That removed the prototype's misses at ioh 153–157 s.
+  Scored against the same consensus with `score_alignment.py`:
+
+  | | typical error | 90% within | > 1 s off |
+  |---|---|---|---|
+  | ioh | 0.050 s | 0.128 s | 0.1% |
+  | aiw | 0.051 s | 0.134 s | 0.1% |
+
+  ioh's figures are from the times Studio stored. aiw's are from the
+  same code run on its database outside Studio; Studio re-times aiw when
+  its project is next opened. Both are inside the revisit line's 1%.
+- **Still open:** short words between two touching joins ("Been", ioh
+  2:04) get too narrow a cut, because CTC gives no real word lengths.
+  This is the "word lengths" half of the revisit line.
+</details>
 
 **Revisit when:** the built aligner misplaces more than about 1% of words
 by over a second on a new recording, or word lengths turn out to matter

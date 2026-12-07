@@ -148,12 +148,15 @@ podcast.
   tics**. To change a word or phrase everywhere it's kept, select it in a paragraph and
   click **Replace everywhere…** on the card: it says how many places match (in any case),
   and what you type replaces them all, each word keeping its time, as one step **Undo** takes back. **Cuts** (folded) lists what
-  was taken out. Paragraph breaks are set once from all
-  the words and never move.
-- **Where a cut falls:** whisper's word times can be off by up to a second, so each cut's
-  edges are placed by the sound: `align.py` hears the few seconds around an edge with a CTC
-  speech model and cuts in the quietest 10 ms between the last kept word and the first cut
-  one. Without the model, edges fall back to whisper's times.
+  was taken out. Paragraph breaks are set from the words' pauses: cutting words never
+  moves them, but re-timing a transcript (below) sets them again.
+- **Word timing:** whisper's word times can be early by up to a second, so after
+  Transcribe (and at startup, for any transcript not yet timed) Studio times every word
+  against the audio with a CTC speech model, about 40 s for a 50-minute recording. A cut
+  falls between aligned words: in the quietest 10 ms of the gap or, where words touch, in a
+  short window at the join. Without Word timing, words keep whisper's times and cut edges
+  are placed by recognizing the audio around them. See
+  [docs/forced-alignment.md](docs/forced-alignment.md).
 - **Samples:** add the speakers in Settings › Speakers, then turn on **Samples** and mark a
   few stretches of each voice (drag across words, or double-click one, and pick whose voice
   it is). The list under the switch shows every sample with **Play** and **Clear**. A check
@@ -181,14 +184,18 @@ podcast.
   much sample each speaker needs. Each says what you'd notice; to see a change's effect,
   Remake the transcript and Compare.
 - **Models:** **Settings › Speech engines** lists every engine (the whisper models,
-  Parakeet, Apple, cut edges, speaker ID), says what each is for and whether it's on this
+  Parakeet, Apple, Word timing, speaker ID), says what each is for and whether it's on this
   machine, and installs any of them in the background, or all of them with
-  **Install recommended**. By hand, in their own venv (Homebrew's Python refuses
-  system-wide installs):
+  **Install recommended**. By hand, in their own venvs (Homebrew's Python refuses
+  system-wide installs; Word timing's is a separate Python 3.14 because onnxruntime has no
+  wheels for Python 3.15):
 
   ```sh
   python3 -m venv ~/.local/share/bram-studio/venv
   ~/.local/share/bram-studio/venv/bin/pip install sherpa-onnx numpy
+  brew install python@3.14
+  python3.14 -m venv ~/.local/share/bram-studio/venv-align
+  ~/.local/share/bram-studio/venv-align/bin/pip install onnxruntime kaldi-native-fbank numpy
   mkdir -p ~/.local/share/speech-models && cd ~/.local/share/speech-models
   curl -L https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-ctc-en-conformer-small.tar.bz2 | tar xj
   curl -L -o nemo_en_titanet_small.onnx https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/nemo_en_titanet_small.onnx
