@@ -23,7 +23,7 @@
 <Component name="Podcast"
   var.source="{($props.sources || [])[0] || ''}" var.currentId="{null}" var.progress="{null}" var.checkBusy="{false}" var.checkProgress="{null}" var.opinionBusy="{false}" var.opinionProgress="{null}"
   var.tagMode="{false}" var.project="{$props.project || ''}" var.openCut="{null}" var.openSample="{null}" var.jumped="{false}" var.view="{$props.view || 'Edit text'}" var.currentPara="{null}" var.videoSeek="{null}" var.rawPlace="{null}" var.samplesHold="{null}" var.sampleSel="{null}"
-  var.videoPara="{null}" var.parasSeen="{null}" var.videoPlaying="{false}" var.videoCmd="{null}" var.stopAt="{null}" var.stopFrom="{null}"
+  var.videoPara="{null}" var.parasSeen="{null}" var.videoPlaying="{false}" var.videoCmd="{null}" var.videoAv="{null}" var.stopAt="{null}" var.stopFrom="{null}"
   var.findText="{''}" var.findNeedle="{''}" var.findCursor="{0}">
 
   <DataSource id="settingsDoc" url="{window.STUDIO_API + '/settings'}" />
@@ -146,6 +146,8 @@
                              + ' no audio, so ' + (r.ignored === 1 ? 'it was' : 'they were') + ' left out.');
       } catch (e) {
         post('/podcast/log', { ev: 'text-change-error', path, message: String((e && e.message) || e) });
+        // A Play waiting for this save's clip would wait forever.
+        if (videoCmd && videoCmd.oldText !== undefined) videoCmd = null;
         toast.error(e.message);
       }
     }
@@ -327,9 +329,49 @@
     // (videoCmd: {para, play, n}), and it's done here, outside the list, as
     // seeks are; once the paragraph's video has loaded if it hasn't yet. A
     // play the browser refuses is logged, not shown.
+    //
+    // Play just after an edit (play-edit-from-caret, 2026-12-07: the click
+    // that saved also played the old clip, which the edited one replaced
+    // two seconds later, stopped, and Play had to be pressed again; "i
+    // would rather play from the last cursor position"): the card asks with
+    // oldText (the paragraph as it was) and caret (the box's last caret
+    // offset). It's held until the paragraph's text has come back changed
+    // and the clip loaded is that version's (videoAv): from the text's
+    // ChangeListener, for a save that keeps the clip (punctuation), or from
+    // onLoadedMetadata. Then it plays from the start of the caret's word in
+    // the edited audio (/transcripts/marks), or from 0 with no caret.
     function applyPlay(why) {
       const c = videoCmd;
       if (!c || c.para !== currentPara || !followItem() || videoPara !== currentPara) return;
+      if (c.oldText !== undefined) {
+        const f = followItem();
+        if (f.text === c.oldText || videoAv !== f.av) {
+          if (why === 'card')
+            Actions.callApi({ url: window.STUDIO_API + '/podcast/log', method: 'post', invalidates: [],
+                              body: { ev: 'play', why, para: currentPara, deferred: true, caret: c.caret } });
+          return;
+        }
+        videoCmd = null;
+        let t = 0;
+        if (c.caret !== null && c.caret !== undefined) {
+          const m = Actions.callApi({ url: window.STUDIO_API + '/transcripts/marks?source=' + encodeURIComponent(source) + '&para=' + f.para,
+                                      method: 'get', invalidates: [] }) || [];
+          const hit = m.filter((x) => x[0] <= c.caret);
+          t = hit.length ? hit[hit.length - 1][1] : 0;
+        }
+        stopFrom = null;
+        stopAt = null;
+        paraVideo.seek(t);
+        try {
+          const p = paraVideo.play();
+          if (p && typeof p.catch === 'function') p.catch((err) => logPlay(why, String((err && err.message) || err)));
+        } catch (err) {
+          logPlay(why, String((err && err.message) || err));
+        }
+        Actions.callApi({ url: window.STUDIO_API + '/podcast/log', method: 'post', invalidates: [],
+                          body: { ev: 'play', why, para: currentPara, play: true, caret: c.caret, t } });
+        return;
+      }
       videoCmd = null;
       // A selection (samples-play-selection): start at its first word and
       // stop where the word after its last begins (stopAt, checked on the
@@ -375,6 +417,9 @@
       const prev = c ? c.prevValue : '', now = c ? c.newValue : '';
       if (!prev || !now || prev.split(':')[0] !== now.split(':')[0]) return;
       videoSeek = null;
+      // The new clip isn't playing: Play / Pause says so, so one press plays
+      // it (2026-12-07 13:54:26: the button still read Pause, and it took two).
+      videoPlaying = false;
       Actions.callApi({ url: window.STUDIO_API + '/podcast/log', method: 'post', invalidates: [],
                         body: { ev: 'clock', why: 'rerendered', para: currentPara, was: prev, now } });
     }
@@ -580,7 +625,7 @@
         <MediaPlayer id="paraVideo" when="{!!followItem()}" width="100%"
           preload="metadata" src="{followItem() ? playUrl(followItem()) : undefined}"
           poster="{followItem() ? posterUrl(followItem()) : undefined}"
-          onLoadedMetadata="videoPara = currentPara; videoPlaying = false; applySeek('loaded'); applyPlay('loaded')"
+          onLoadedMetadata="videoPara = currentPara; videoAv = followItem() ? followItem().av : null; videoPlaying = false; applySeek('loaded'); applyPlay('loaded')"
           onPlay="videoPlaying = true" onPause="videoPlaying = false"
           onEnded="videoPlaying = false; stopAt = null"
           onTimeUpdate="(e) => {
@@ -595,6 +640,10 @@
           }" />
         <ChangeListener listenTo="{videoSeek}" onDidChange="applySeek('caret')" />
         <ChangeListener listenTo="{videoCmd}" onDidChange="applyPlay('card')" />
+        <!-- The current paragraph's saved text came back: a Play held for
+             it (play-edit-from-caret) goes now if the clip is unchanged. -->
+        <ChangeListener listenTo="{followItem() ? followItem().para + ':' + followItem().text : ''}"
+          onDidChange="applyPlay('saved')" />
         <!-- Another paragraph chosen: its clip loads at 0, paused; a seek
              asked of an earlier visit isn't replayed on it. -->
         <ChangeListener listenTo="{currentPara}" onDidChange="videoSeek = null; videoPlaying = false" />
@@ -927,7 +976,7 @@
                (podcast-page: current). -->
           <VStack paddingBottom="$space-3" var.draft="{$item.text}" var.pk="{$item.para}" var.marks="{null}"
             var.roster="{$item.speakers || []}" var.findHit="{!!fp().hits[String($item.para)]}"
-            var.editReady="{false}" var.skipNext="{false}" var.selText="{''}" var.rep="{null}" var.repAfter="{''}">
+            var.editReady="{false}" var.skipNext="{false}" var.selText="{''}" var.rep="{null}" var.repAfter="{''}" var.lastCaret="{null}">
           <!-- Selected vs editing (workspace-selected-vs-editing-look;
                2026-11-18: "we now select an item in the workspace with a
                click and then require a second click to get into editing
@@ -1060,6 +1109,9 @@
                   }
                   editReady = true;
                 }
+                // Where Play after an edit starts (play-edit-from-caret);
+                // kept while typing too.
+                lastCaret = sel.start;
                 if (sel.start !== sel.end || draft !== $item.text || $item.kept === 0) return;
                 if (!marks) {
                   marks = Actions.callApi({ url: window.STUDIO_API + '/transcripts/marks?source=' + encodeURIComponent(source) + '&amp;para=' + $item.para,
@@ -1105,9 +1157,23 @@
                  a click does here. -->
             <HStack when="{currentPara === $item.para}" verticalAlignment="center" gap="$space-1" wrapContent="true">
             <Button when="{$item.kept > 0}" size="xs" variant="ghost"
-              icon="{videoPlaying ? 'pause' : 'play'}"
-              label="{videoPlaying ? 'Pause' : (tagMode &amp;&amp; selA($item.para) !== null ? 'Play selection' : 'Play')}"
+              icon="{videoCmd &amp;&amp; videoCmd.para === $item.para &amp;&amp; videoCmd.oldText !== undefined ? 'close' : (videoPlaying ? 'pause' : 'play')}"
+              label="{videoCmd &amp;&amp; videoCmd.para === $item.para &amp;&amp; videoCmd.oldText !== undefined ? 'Preparing…'
+                     : (videoPlaying ? 'Pause' : (tagMode &amp;&amp; selA($item.para) !== null ? 'Play selection' : 'Play'))}"
+              tooltip="{videoCmd &amp;&amp; videoCmd.para === $item.para &amp;&amp; videoCmd.oldText !== undefined ? 'Click to cancel' : undefined}"
               onClick="
+                // A Play held for the edited clip (play-edit-from-caret): a
+                // second click cancels it.
+                if (videoCmd &amp;&amp; videoCmd.para === $item.para &amp;&amp; videoCmd.oldText !== undefined) {
+                  videoCmd = null;
+                  return;
+                }
+                // An edit not yet saved (this click's blur is saving it):
+                // play the edited clip once it's ready, from the caret.
+                if (!videoPlaying &amp;&amp; draft !== $item.text) {
+                  videoCmd = { para: $item.para, play: true, caret: lastCaret, oldText: $item.text, n: Date.now() };
+                  return;
+                }
                 if (videoPlaying || !tagMode || selA($item.para) === null) {
                   videoCmd = { para: $item.para, play: !videoPlaying, n: Date.now() };
                   return;
