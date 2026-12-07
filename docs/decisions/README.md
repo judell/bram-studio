@@ -23,6 +23,7 @@ The history of why is the point.
 
 ## Index
 
+- [2026-12-07 — A decision note's dated update is folded, like its Evidence and Alternatives](2026-12-07-decision-note-updates-folded.md)
 - [2026-12-05 — Studio's Settings gets Expand all, as Bram's does](2026-12-05-settings-expand-all.md)
 - [2026-12-05 — Cut edges go between aligned words](2026-12-05-cut-edges-between-aligned-words.md)
 - [2026-12-05 — Paragraph pause is 1.5 s now that pauses are real](2026-12-05-paragraph-pause-1-5s.md)
