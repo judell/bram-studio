@@ -30,8 +30,10 @@ t1: where the word's sound ends. CTC marks only the frames where a word's
 pieces start, so a word would look one or two 40 ms slices long; its end is
 the first pause after its last piece, found by align.py's quiet_after (both
 bands, pauseMs from ALIGN_PAUSE_MS), capped at the next word's start.
-Words with no letters (numbers, symbols) have no pieces: they are placed
-between their neighbors, with no score.
+Numbers are aligned as their spoken words ("2,500" as two thousand five
+hundred; spelled), for the alignment only: the stored text keeps its digits.
+Words with no letters that aren't numbers it reads (symbols, decimals) have
+no pieces: they are placed between their neighbors, with no score.
 score: mean log-prob of the word's piece frames (near 0 = clearly heard; very
 negative = forced in where the model hears something else).
 
@@ -67,7 +69,68 @@ MAXP = max(len(s) for s in vocab)
 sess = ort.InferenceSession(f"{MODEL}/model.onnx", providers=["CPUExecutionProvider"])
 
 
+ONES = ("zero one two three four five six seven eight nine ten eleven twelve thirteen "
+        "fourteen fifteen sixteen seventeen eighteen nineteen").split()
+TENS = "_ _ twenty thirty forty fifty sixty seventy eighty ninety".split()
+
+
+def say_below_1000(n):
+    out = []
+    if n >= 100:
+        out += [ONES[n // 100], "hundred"]
+        n %= 100
+        if not n:
+            return out
+    if n < 20:
+        return out + [ONES[n]]
+    return out + [TENS[n // 10]] + ([ONES[n % 10]] if n % 10 else [])
+
+
+def say_number(n):
+    # A cardinal, 0 to 999,999,999: "two thousand five hundred".
+    if n == 0:
+        return ["zero"]
+    out = []
+    for size, name in ((1_000_000, "million"), (1000, "thousand")):
+        if n >= size:
+            out += say_below_1000(n // size) + [name]
+            n %= size
+    return out + (say_below_1000(n) if n else [])
+
+
+def spelled(word):
+    # A number as it's said, for the alignment only (the stored text keeps
+    # its digits): "2,500" two thousand five hundred, "1998." nineteen ninety
+    # eight, "$2,000" two thousand dollars, "45%" forty five percent. None
+    # when the word has letters or isn't a whole number this reads; such a
+    # word, with no pieces, is placed between its neighbors (align_words).
+    # One reading per number: a wrong one ("two hundred thirty eight" for
+    # "two thirty-eight") still pins the word near where it's said.
+    m = re.fullmatch(r"[\"'(]*(\$?)(\d{1,3}(?:,\d{3})+|\d+)(%?)[.,;:!?\"')]*", word.strip())
+    if not m:
+        return None
+    dollar, digits, pct = m.groups()
+    n = int(digits.replace(",", ""))
+    if n >= 1_000_000_000:
+        return None
+    if not dollar and not pct and "," not in digits and len(digits) == 4 and 1100 <= n <= 2099:
+        hi, lo = divmod(n, 100)  # a year, said in pairs
+        if hi == 20 and lo < 10:
+            words = say_number(n)  # 2004: two thousand four
+        else:
+            words = say_below_1000(hi) + (["hundred"] if lo == 0 else
+                                          (["oh"] if lo < 10 else []) + say_below_1000(lo))
+    else:
+        words = say_number(n)
+    return words + (["dollars"] if dollar else []) + (["percent"] if pct else [])
+
+
 def tokens_of(word):
+    # A number is aligned as its spoken words (spelled); each word's pieces
+    # in turn, every first piece carrying the word mark.
+    s = spelled(word)
+    if s:
+        return [t for w in s for t in tokens_of(w)]
     # Greedy longest match over the BPE vocab: first piece carries the word mark.
     w = re.sub(r"[^a-z']", "", word.lower().replace("’", "'"))
     out, i = [], 0
