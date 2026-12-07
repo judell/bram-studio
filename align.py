@@ -89,12 +89,14 @@ def heard_words(rec, audio, sr, a, b):
     return [[key(w), s0, s1] for w, s0, s1 in words if key(w)]
 
 
-def quietest(audio, sr, lo, hi):
-    # The centre of the quietest FRAME-long stretch in [lo, hi].
+def quietest(audio, sr, lo, hi, off=0):
+    # The centre of the quietest FRAME-long stretch in [lo, hi]. off: the
+    # source sample audio starts at, when audio is a window of the source
+    # (read_window); the frames fall on the same samples either way.
     if hi - lo < 2 * FRAME:
         return (lo + hi) / 2
     n = int(FRAME * sr)
-    seg = audio[:, int(lo * sr):int(hi * sr)]
+    seg = audio[:, int(lo * sr) - off:int(hi * sr) - off]
     frames = seg.shape[1] // n
     if frames < 1:
         return (lo + hi) / 2
@@ -230,7 +232,39 @@ TOUCH_BACK = 0.15  # touching words: how far before the next word's start to loo
 TOUCH_ON = 0.10
 
 
-def aligned_edges(words, by_i, boundaries, audio, sr, dur):
+def aligned_span(prev, nxt):
+    # Where the quiet for the edge between aligned words prev and nxt is
+    # looked for: (lo, hi, method). See aligned_edges.
+    if nxt[1] - prev[2] >= 2 * FRAME:
+        return prev[2], nxt[1], "aligned"
+    # Not before the middle of the first word: a short word's own
+    # onset is near silent, and the quietest frame there cut "Um,"
+    # (ioh 43.02-43.22 s) at its start, leaving it all in (2026-12-05).
+    # And not past the middle of the second, so a short word between
+    # two touching joins keeps its two edges apart ("Been", ioh 124 s).
+    return (max((prev[1] + prev[2]) / 2, nxt[1] - TOUCH_BACK), min(nxt[1] + TOUCH_ON, (nxt[1] + nxt[2]) / 2),
+            "aligned-touching")
+
+
+# Audio read on each side of an edge's search span (read_window). The
+# high-pass's response dies in a few ms, so a window's high band matches the
+# whole file's well inside this.
+WINDOW_PAD = 0.5
+
+
+def read_window(w, sr, nframes, a, b):
+    # Source seconds [a, b] of the open wave w, padded by WINDOW_PAD, as
+    # (first sample, split_bands of it). An edit's few edges read seconds of
+    # audio, not the whole file: reading and filtering all of ioh's 48 min
+    # took ~2 s per edit (2026-12-07, replace-offer-no-lock).
+    s0 = max(0, int((a - WINDOW_PAD) * sr))
+    s1 = min(nframes, int((b + WINDOW_PAD) * sr) + 1)
+    w.setpos(s0)
+    x = np.frombuffer(w.readframes(s1 - s0), dtype=np.int16).astype(np.float32) / 32768
+    return s0, split_bands(x, sr)
+
+
+def aligned_edges(words, by_i, boundaries, w):
     # A source timed by word timing (aligned.json beside its wav;
     # forced_align.py): every word already has a start and an end from the
     # sound, so there is nothing to recognize or match. The edge between
@@ -239,23 +273,22 @@ def aligned_edges(words, by_i, boundaries, audio, sr, dur):
     # quiet), method "aligned". Where they touch (no gap: the first word's
     # end was capped at the second's start), it is the quietest FRAME around
     # the join, method "aligned-touching", so these can be counted and heard.
+    # w: the open wave; each edge reads only its own window (read_window).
+    sr, nframes = w.getframerate(), w.getnframes()
+    dur = nframes / sr
     for i in map(int, boundaries):
         n = by_i.get(i)
         if n is None or n == 0:
             print(json.dumps({"i": i, "t": 0.0, "method": "start"}), flush=True)
             continue
         prev, nxt = words[n - 1], words[n]
-        if nxt[1] - prev[2] >= 2 * FRAME:
-            lo, hi, method = prev[2], nxt[1], "aligned"
+        lo, hi, method = aligned_span(prev, nxt)
+        lo, hi = max(0.0, lo), min(dur, hi)
+        if hi - lo < 2 * FRAME:
+            t = (lo + hi) / 2
         else:
-            # Not before the middle of the first word: a short word's own
-            # onset is near silent, and the quietest frame there cut "Um,"
-            # (ioh 43.02-43.22 s) at its start, leaving it all in (2026-12-05).
-            # And not past the middle of the second, so a short word between
-            # two touching joins keeps its two edges apart ("Been", ioh 124 s).
-            lo, hi = max((prev[1] + prev[2]) / 2, nxt[1] - TOUCH_BACK), min(nxt[1] + TOUCH_ON, (nxt[1] + nxt[2]) / 2)
-            method = "aligned-touching"
-        t = quietest(audio, sr, max(0.0, lo), min(dur, hi))
+            off, audio = read_window(w, sr, nframes, lo, hi)
+            t = quietest(audio, sr, lo, hi, off)
         print(json.dumps({"i": i, "t": round(t, 3), "method": method, "before": prev[3], "after": nxt[3]}),
               flush=True)
 
@@ -263,18 +296,20 @@ def aligned_edges(words, by_i, boundaries, audio, sr, dur):
 def main():
     # sherpa-onnx here, not at the top: forced_align.py imports this file's
     # quiet-finding under word timing's own venv, which has no sherpa-onnx.
-    import sherpa_onnx
+    # A source timed by word timing reads only a window per edge, and needs
+    # no recognizer (aligned_edges).
     wav, db_path, source, *boundaries = sys.argv[1:]
     w = wave.open(wav)
     sr = w.getframerate()
-    audio = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16).astype(np.float32) / 32768
-    dur = len(audio) / sr
-    audio = split_bands(audio, sr)
     db = sqlite3.connect(db_path)
     words = db.execute("SELECT i, t0, t1, text FROM words WHERE source = ? ORDER BY i", (source,)).fetchall()
     by_i = {r[0]: n for n, r in enumerate(words)}
     if os.path.isfile(os.path.join(os.path.dirname(wav), "aligned.json")):
-        return aligned_edges(words, by_i, boundaries, audio, sr, dur)
+        return aligned_edges(words, by_i, boundaries, w)
+    import sherpa_onnx
+    audio = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16).astype(np.float32) / 32768
+    dur = len(audio) / sr
+    audio = split_bands(audio, sr)
     rec = sherpa_onnx.OfflineRecognizer.from_nemo_ctc(
         model=os.path.join(MODEL, "model.int8.onnx"), tokens=os.path.join(MODEL, "tokens.txt"), num_threads=4)
     for i in map(int, boundaries):

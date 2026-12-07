@@ -6773,6 +6773,25 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         body = self.json_body()
         source = body.get("source") or ""
         db = sqlite3.connect(DB)
+        if op == "replace" and body.get("dryRun"):
+            # Replace everywhere…'s count (replace-from-selection) reads the
+            # kept words and changes nothing, so it doesn't take TEXT_LOCK:
+            # waiting there, it sat behind a cut edge's alignment or a
+            # paragraph's render, and the dialog took 8 s to appear
+            # (2026-12-07, replace-offer-no-lock). No ensure_words (it can
+            # write): with no words there is nothing to count. The count
+            # may miss a save still committing; Replace itself recounts
+            # under the lock.
+            if not isinstance(body.get("before"), str) or not isinstance(body.get("after"), str):
+                return self.send_json(400, {"error": "expected {source, before, after}"})
+            t_start = time.time()
+            result = replace_words(db, source, body["before"].strip(), body["after"].strip(), dry=True)
+            if "error" in result:
+                return self.send_json(400, result)
+            print(f"replace dry source={source} before={body['before'].strip()!r} "
+                  f"places={result['places']} paragraphs={result['paragraphs']} "
+                  f"ms={(time.time() - t_start) * 1000:.0f}", flush=True)
+            return self.send_json(200, result)
         with TEXT_LOCK:
             if not ensure_words(db, source):
                 return self.send_json(404, {"error": f"no transcript of {source!r}"})
@@ -6798,16 +6817,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             elif op == "replace":
                 if not isinstance(body.get("before"), str) or not isinstance(body.get("after"), str):
                     return self.send_json(400, {"error": "expected {source, before, after}"})
-                dry = bool(body.get("dryRun"))
-                result = replace_words(db, source, body["before"].strip(), body["after"].strip(), dry=dry)
+                result = replace_words(db, source, body["before"].strip(), body["after"].strip())
                 if "error" in result:
                     return self.send_json(400, result)
-                if dry:
-                    # Nothing changed: answer now, without the words push
-                    # (the page would refetch for nothing on every offer).
-                    print(f"replace dry source={source} before={body['before'].strip()!r} "
-                          f"places={result['places']} paragraphs={result['paragraphs']}", flush=True)
-                    return self.send_json(200, result)
             elif op == "correct":
                 # {ids, words}: kept words read as words, however many (an
                 # opinion row's Use this; spread_correction), times kept. With
