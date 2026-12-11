@@ -257,6 +257,10 @@ USAGE = (("takes", "Takes", "the takes, their clean copies, their lossless audio
           "before Undo delete existed, abandoned recordings, render leftovers"),
          ("stray", "Scratch files", "Listed below, expand for details."))
 MOVIES = (".mp4", ".mov", ".m4v")
+# What can be a source: the movies, and an audio-only recording for a
+# podcast (podcast-mp3-sources). Whether a source has a picture is asked of
+# the file, not its name (source_has_video).
+SOURCE_EXTS = MOVIES + (".mp3",)
 # In media/.trash/: a step of a take's edit history (apply_take_edit,
 # record_annot_step, remix_take.py).
 HISTORY_FILE = re.compile(r"(.+?)(-clean)?-(before|after)-(cut|uncut|pause|unpause|narrate|unnarrate|annot|remix)-\d{8}-\d{6}\.\w+$")
@@ -620,7 +624,7 @@ def shared_stray():
     try:
         for n in sorted(os.listdir(SOURCES)):
             p = os.path.join(SOURCES, n)
-            if n != ".DS_Store" and not (n.lower().endswith(MOVIES) and not os.path.isdir(p)):
+            if n != ".DS_Store" and not (n.lower().endswith(SOURCE_EXTS) and not os.path.isdir(p)):
                 add(p)
     except OSError:
         pass
@@ -1974,7 +1978,7 @@ def source_paths():
             continue
         for n in names:
             path = os.path.join(folder, n)
-            if (not n.lower().endswith((".mp4", ".mov", ".m4v")) or n.startswith(".")
+            if (not n.lower().endswith(SOURCE_EXTS) or n.startswith(".")
                     or not os.path.isfile(path) or n in found or os.path.realpath(path) in seen):
                 continue
             found[n] = path
@@ -1984,6 +1988,24 @@ def source_paths():
 
 def sources():
     return list(source_paths())
+
+
+# Whether a source has a picture, asked of the file once (an .mp3 never
+# does; an .mp4 nearly always does). Hear it renders sound alone for a
+# source without one, and the Final video page calls the result audio.
+VIDEO_STREAM = {}
+
+
+def source_has_video(source):
+    path = source_paths().get(source)
+    if not path:
+        return False
+    key = (path, os.path.getmtime(path))
+    if key not in VIDEO_STREAM:
+        # One line per video stream, 1 for an attached picture (an .mp3's
+        # cover art is one), 0 for a picture that moves.
+        VIDEO_STREAM[key] = "0" in probe(path, "stream_disposition=attached_pic", "v").split()
+    return VIDEO_STREAM[key]
 
 
 # Transcripts and speakers (the Speakers page). A source is transcribed by
@@ -3518,16 +3540,25 @@ def para_audio(db, source, para, duration):
     start, end, pieces = para_pieces(db, source, mine, duration)
     if not pieces:
         return None
-    graph = ";".join(f"[0:v]trim={a - start:.3f}:{b - start:.3f},setpts=PTS-STARTPTS[v{n}];"
+    # A source without a picture (an .mp3) renders its sound alone, into the
+    # same .mp4 name: the player and the final's stream-copy join take an
+    # audio-only mp4 as they take any other (podcast-mp3-sources).
+    video = source_has_video(source)
+    graph = ";".join((f"[0:v]trim={a - start:.3f}:{b - start:.3f},setpts=PTS-STARTPTS[v{n}];" if video else "")
                      + f"[0:a]atrim={a - start:.3f}:{b - start:.3f},asetpts=PTS-STARTPTS"
                      + (f",afade=t=in:d={fade},afade=t=out:st={max(b - a - fade, 0):.3f}:d={fade}" if fade else "")
                      + f"[p{n}]" for n, (a, b) in enumerate(pieces))
-    graph += ";" + "".join(f"[v{n}][p{n}]" for n in range(len(pieces))) + f"concat=n={len(pieces)}:v=1:a=1[vout][out]"
+    if video:
+        graph += ";" + "".join(f"[v{n}][p{n}]" for n in range(len(pieces))) + f"concat=n={len(pieces)}:v=1:a=1[vout][out]"
+        maps = ["-map", "[vout]", "-map", "[out]", "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
+                "-pix_fmt", "yuv420p"]
+    else:
+        graph += ";" + "".join(f"[p{n}]" for n in range(len(pieces))) + f"concat=n={len(pieces)}:v=0:a=1[out]"
+        maps = ["-map", "[out]"]
     os.makedirs(PARA_AUDIO, exist_ok=True)
     t_start = time.time()
     r = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-ss", f"{start:.3f}", "-t", f"{end - start:.3f}",
-                        "-i", source_paths()[source], "-filter_complex", graph, "-map", "[vout]", "-map", "[out]",
-                        "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p",
+                        "-i", source_paths()[source], "-filter_complex", graph, *maps,
                         "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", path + ".tmp.mp4"],
                        capture_output=True, text=True)
     if r.returncode:
@@ -3536,7 +3567,7 @@ def para_audio(db, source, para, duration):
     for old in os.listdir(PARA_AUDIO):
         if old.startswith(f"{stem}-p{para}-") and old != name:
             os.remove(os.path.join(PARA_AUDIO, old))
-    print(f"para audio source={source} para={para} pieces={len(pieces)} video=1 "
+    print(f"para audio source={source} para={para} pieces={len(pieces)} video={int(video)} "
           f"secs={sum(b - a for a, b in pieces):.1f} render={time.time() - t_start:.2f}", flush=True)
     return name
 
@@ -3547,9 +3578,10 @@ def para_poster(db, source, para, duration):
     # changes clip, instead of an empty black box until the clip loads
     # (workspace-video-steady). Beside the clip, named after it, so a
     # re-render of the paragraph removes it with the old clip. Returns the
-    # file name, or None when every word is cut.
+    # file name, or None when every word is cut, or when the source has no
+    # picture to take a frame of (an .mp3: the player shows none).
     name = para_audio(db, source, para, duration)
-    if not name:
+    if not name or not source_has_video(source):
         return None
     jpg = name + ".jpg"
     path = os.path.join(PARA_AUDIO, jpg)
@@ -3836,7 +3868,10 @@ def final_state(db, source):
         if os.path.isfile(os.path.join(finals_dir(), f"{base}-v{n}.mp4")):
             vs.append({"n": n, "url": final_url(f"{base}-v{n}.mp4"), "secs": info["secs"],
                        "madeAt": info["madeAt"], "current": is_current(now, info)})
-    out = {"making": finals.get(source), "versions": vs, "exists": bool(vs)}
+    # audioOnly: the source has no picture (an .mp3), so what Make makes is
+    # sound alone and the page calls it audio (podcast-mp3-sources).
+    out = {"making": finals.get(source), "versions": vs, "exists": bool(vs),
+           "audioOnly": source in source_paths() and not source_has_video(source)}
     if vs:
         out.update({k: vs[0][k] for k in ("n", "url", "secs", "madeAt", "current")})
     return out
@@ -6510,7 +6545,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         with TEXT_LOCK:
             if not ensure_words(db, source):
                 # A new project, not yet transcribed: nothing made, not an error.
-                return self.send_json(200, {"exists": False, "versions": [], "making": None, "noTranscript": True})
+                return self.send_json(200, {"exists": False, "versions": [], "making": None, "noTranscript": True,
+                                            "audioOnly": source in source_paths() and not source_has_video(source)})
             state = final_state(db, source)
         self.send_json(200, state)
 

@@ -661,7 +661,10 @@
       <Option value="screencast" label="Screencast" />
       <Option value="podcast" label="Podcast" />
     </Select>
-    <Select id="newProjectSource" data="{sources}" valueField="name" labelField="name"
+    <!-- An audio-only recording (.mp3) is offered for a podcast only: a
+         screencast cuts scenes from video (podcast-mp3-sources). -->
+    <Select id="newProjectSource" valueField="name" labelField="name"
+      data="{(sources.value || []).filter((x) => newProjectGenre.value === 'podcast' || !x.name.toLowerCase().endsWith('.mp3'))}"
       placeholder="First source" width="100%" />
     <!-- Speech engines (new-project-speech-engines): one checkbox per engine
          the genre uses and this machine lacks, the genre's recommended ones
@@ -771,7 +774,10 @@
     <!-- Final video for a podcast, Exports for a screencast, whose Exports
          page carries the Final video controls
          (tabs-by-genre-exports-final-video). -->
-    <NavLink when="{projects.value.genre === 'podcast'}" label="Final video" to="/final-video" />
+    <!-- Final audio when every source is an .mp3: what Make makes is sound
+         alone, and the page says so too (podcast-mp3-sources). -->
+    <NavLink when="{projects.value.genre === 'podcast'}" to="/final-video"
+      label="{(projects.value.sources || []).length > 0 &amp;&amp; (projects.value.sources || []).every((s) => s.toLowerCase().endsWith('.mp3')) ? 'Final audio' : 'Final video'}" />
     <NavLink when="{projects.value.genre === 'podcast'}" label="Final transcript"
       to="{workspacePara !== null &amp;&amp; workspacePara !== undefined ? '/final-transcript?para=' + workspacePara : '/final-transcript'}" />
     <!-- Exports, a screencast's (exports-tab-in-nav): it was reachable only
@@ -816,7 +822,7 @@
          The sources list polls, so a file dropped on the Desktop updates
          this line by itself. -->
     <Text when="{!sources.value || sources.value.length > 0}">No projects yet. Click <Text variant="strong">New project</Text> in the header to start your first.</Text>
-    <Text when="{sources.value &amp;&amp; sources.value.length === 0}">No projects yet. Studio starts from a recording you already have: put an <Text variant="code">.mp4</Text>, <Text variant="code">.mov</Text> or <Text variant="code">.m4v</Text> on your Desktop, then click <Text variant="strong">New project</Text> in the header.</Text>
+    <Text when="{sources.value &amp;&amp; sources.value.length === 0}">No projects yet. Studio starts from a recording you already have: put an <Text variant="code">.mp4</Text>, <Text variant="code">.mov</Text> or <Text variant="code">.m4v</Text> (or, for a podcast, an <Text variant="code">.mp3</Text>) on your Desktop, then click <Text variant="strong">New project</Text> in the header.</Text>
   </VStack>
   <Pages when="{serverUp === true &amp;&amp; !(projects.loaded &amp;&amp; !projects.value.open)}" fallbackPath="/">
     <!-- Manage: the open project's own disk use and clean-up, safekeeping,

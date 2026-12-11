@@ -24,7 +24,8 @@ then on the assistant helps with the rest.
 
 1. **What you need:** a Mac; an AI assistant plan, either **Claude** (Pro or Max) or
    **ChatGPT** (for Codex); a screen recording or podcast recording, sitting on your Mac's
-   Desktop as an `.mp4` file; and about half an hour the first time, mostly downloads.
+   Desktop as an `.mp4` file (a podcast can be an `.mp3`); and about half an hour the first
+   time, mostly downloads.
 2. **Open Terminal:** press ⌘ Space, type **Terminal**, press Return. A window with a
    text prompt opens. For each command below, paste it into that window and press Return.
 3. **Let Terminal find what you install.** Paste this, then close the Terminal window and
@@ -92,8 +93,8 @@ podcast.
 <summary><b>Screencast in detail</b></summary>
 
 - **Sources:** any `.mp4`, `.mov` or `.m4v` at the top of your Desktop shows up in the
-  picker, newest first; `sources/` holds links to videos kept elsewhere. Tall (portrait)
-  recordings fit the window.
+  picker, newest first (an `.mp3` too, for a podcast); `sources/` holds links to videos kept
+  elsewhere. Tall (portrait) recordings fit the window.
 - **Capturing scenes:** choose a source and its player opens with a two-handled slider over
   it. The handles and their nudges (1 s and one frame, each way) set the scene; Play scene,
   Intro 3s and Outro 3s let you hear it; **Make scene** adds it to the list as the next

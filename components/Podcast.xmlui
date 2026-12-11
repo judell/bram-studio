@@ -286,6 +286,12 @@
       return window.STUDIO_API + '/transcripts/play?source=' + encodeURIComponent(source)
         + '&para=' + item.para + '&v=' + (item.av || item.v);
     }
+    // The left pane's players are audio players for an .mp3 source: a
+    // video player with no picture is a bare play button in an empty box
+    // (podcast-mp3-sources). The same name rule as Main.xmlui's nav label.
+    function playerKind() {
+      return (source || '').toLowerCase().endsWith('.mp3') ? 'audio' : 'video';
+    }
     // The paragraph the left pane's video follows: the current one, on Edit
     // text, if any of it is kept.
     // Through a reload of paras (a Samples toggle changes its address, and
@@ -622,9 +628,9 @@
              had their own audio players, and two could play at once). A
              click in a card's text moves it to that word (videoSeek,
              applySeek). Elsewhere, the original recording. -->
-        <MediaPlayer id="paraVideo" when="{!!followItem()}" width="100%"
+        <MediaPlayer id="paraVideo" when="{!!followItem()}" width="100%" kind="{playerKind()}"
           preload="metadata" src="{followItem() ? playUrl(followItem()) : undefined}"
-          poster="{followItem() ? posterUrl(followItem()) : undefined}"
+          poster="{followItem() &amp;&amp; playerKind() === 'video' ? posterUrl(followItem()) : undefined}"
           onLoadedMetadata="videoPara = currentPara; videoAv = followItem() ? followItem().av : null; videoPlaying = false; applySeek('loaded'); applyPlay('loaded')"
           onPlay="videoPlaying = true" onPause="videoPlaying = false"
           onEnded="videoPlaying = false; stopAt = null"
@@ -659,7 +665,7 @@
         <ChangeListener listenTo="{followItem() ? 'clip:' + followItem().para + ':' + followItem().av : (arriving() ? 'arriving' : 'source')}"
           onDidChange="(c) => Actions.callApi({ url: window.STUDIO_API + '/podcast/log', method: 'post', invalidates: [],
                                                 body: { ev: 'video', was: c.prevValue, now: c.newValue, view, reloading: !paras.value } })" />
-        <MediaPlayer id="speakerPlayer" when="{!followItem() &amp;&amp; !arriving()}" width="100%"
+        <MediaPlayer id="speakerPlayer" when="{!followItem() &amp;&amp; !arriving()}" width="100%" kind="{playerKind()}"
           src="{window.STUDIO_API + '/sources/' + encodeURIComponent(source)}"
           onTimeUpdate="(e) => { const id = segmentAt(e.currentTime); if (id !== currentId) currentId = id; }" />
         <!-- Edit text: the podcast edited as its text, a paragraph at a

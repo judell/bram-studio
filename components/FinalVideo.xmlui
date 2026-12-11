@@ -35,7 +35,7 @@
           making = null;
           pick = null;
           final.refetch();
-          if (m.error) toast.error('Final video: ' + m.error);
+          if (m.error) toast.error('Final ' + kind() + ': ' + m.error);
         } else making = m;
       }
       else if (m.finalDeleted === source || m.changed === 'words') final.refetch();
@@ -159,15 +159,21 @@
       if (t === null) return;
       try { player.seek(t); } catch (e) { /* the player isn't up yet: its metadata event cues */ }
     }
+    // What Make makes: video, or audio when the source has no picture (an
+    // .mp3; GET /podcast/final's audioOnly). The labels say which
+    // (podcast-mp3-sources).
+    function kind() {
+      return final.value && final.value.audioOnly ? 'audio' : 'video';
+    }
     function line() {
       const p = progress(), f = final.value;
       if (p && p.exporting) return 'Exporting the scenes…';
-      if (p) return 'Making the final video' + (p.total ? ': paragraph ' + p.done + ' of ' + p.total : '…');
+      if (p) return 'Making the final ' + kind() + (p.total ? ': paragraph ' + p.done + ' of ' + p.total : '…');
       if (!f) return '';
       if (f.noTranscript) return 'Nothing to make yet: transcribe the recording in the Workspace first.';
       const others = (f.others || []).length;
       const more = others ? ' · ' + others + (others === 1 ? ' other video' : ' other videos') : '';
-      if (!f.exists) return 'No final video yet.' + more;
+      if (!f.exists) return 'No final ' + kind() + ' yet.' + more;
       return all().length + (all().length === 1 ? ' version' : ' versions') + more;
     }
   </script>
@@ -182,7 +188,7 @@
            would change (screencast-exports-coherent). Unknown (made before
            Studio recorded what went into a version) stays enabled. -->
       <Button size="sm" variant="outlined"
-        label="{final.value &amp;&amp; final.value.exists ? 'Remake final video' : 'Make final video'}"
+        label="{(final.value &amp;&amp; final.value.exists ? 'Remake final ' : 'Make final ') + kind()}"
         tooltip="{final.value &amp;&amp; final.value.exists &amp;&amp; final.value.current === true ? 'Nothing has changed since the newest version' : ''}"
         enabled="{(genre === 'screencast' || !!source) &amp;&amp; !progress() &amp;&amp; !(final.value &amp;&amp; final.value.noTranscript) &amp;&amp; !(final.value &amp;&amp; final.value.exists &amp;&amp; final.value.current === true)}" onClick="make()" />
       <Spinner when="{!!progress()}" />
@@ -197,9 +203,9 @@
       <Select width="420px" data="{videos().map((v) => ({ value: v.key, label: label(v) }))}"
         initialValue="{shown() ? shown().key : undefined}" onDidChange="(v) => { pick = v; confirmDelete = null; }" />
       <Link when="{confirmDelete === null}" to="{shown() ? shown().url + (shown().url.indexOf('?') &gt;= 0 ? '&amp;' : '?') + 'download=1' : ''}"
-        target="_blank">Download video</Link>
+        target="_blank">{'Download ' + kind()}</Link>
       <Button when="{confirmDelete === null}" size="sm" variant="ghost"
-        label="{shown() &amp;&amp; shown().version ? 'Delete this version' : 'Delete this video'}"
+        label="{shown() &amp;&amp; shown().version ? 'Delete this version' : 'Delete this ' + kind()}"
         enabled="{!progress()}" onClick="confirmDelete = shown().key" />
       <Text when="{confirmDelete !== null}"
         value="{'Delete ' + (shown() &amp;&amp; shown().version ? 'v' + shown().n : (shown() ? shown().name : '')) + '?'}" />
