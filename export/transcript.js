@@ -1,10 +1,30 @@
 
+// The address is the sentence's time: #t=<seconds>, set in place (no
+// history entries, no scroll, no hashchange).
+function setHash(t) {
+  var h = '#t=' + t;
+  if (location.hash !== h) history.replaceState(null, '', h);
+}
+// Each sentence is a real link (right-click, Copy Link): the span the page
+// is written with becomes an anchor to its time, nothing added to the text.
+// A plain click plays from it, as before; it's out of the tab order, so the
+// turn times stay the keyboard's way through the page.
+Array.prototype.forEach.call(document.querySelectorAll('span.s'), function (s) {
+  var a = document.createElement('a');
+  a.className = s.className;
+  a.dataset.t = s.dataset.t;
+  a.href = '#t=' + s.dataset.t;
+  a.tabIndex = -1;
+  while (s.firstChild) a.appendChild(s.firstChild);
+  s.parentNode.replaceChild(a, s);
+});
 document.addEventListener('click', function (e) {
   var a = e.target.closest('a.t, .s');
   if (!a) return;
   var v = document.getElementById('video');
   if (!v) return;
   e.preventDefault();
+  setHash(a.dataset.t);
   v.currentTime = Number(a.dataset.t);
   var p = v.play();
   if (p && p.catch) p.catch(function () {});
@@ -67,9 +87,12 @@ document.addEventListener('click', function (e) {
   function pinned() { return getComputedStyle(left).position === 'sticky'; }
   // Stacked (narrow): the video sits pinned above, so stop below it.
   function margin(el) { el.style.scrollMarginTop = pinned() ? left.offsetHeight + 'px' : '0px'; }
-  function follow() {
+  // A time cued from a link before the media could seek to it.
+  var pending = null;
+  function follow(at, force) {
     if (app.classList.contains('solo') || !turns.length) return;
-    var t = v.currentTime + 0.05, k = last(times, t);
+    if (typeof at !== 'number') at = pending !== null ? pending : v.currentTime;
+    var t = at + 0.05, k = last(times, t);
     if (k !== cur) {
       if (cur >= 0) turns[cur].classList.remove('now');
       cur = k;
@@ -93,10 +116,36 @@ document.addEventListener('click', function (e) {
     said = s;
     if (!s) return;
     s.classList.add('said');
+    setHash(s.dataset.t);
     var r = s.getBoundingClientRect();
     var bottom = pinned() ? window.innerHeight : right.getBoundingClientRect().bottom;
-    if (r.bottom > bottom) { margin(s); s.scrollIntoView({ block: 'start', behavior: 'smooth' }); }
+    var top = pinned() ? left.offsetHeight : right.getBoundingClientRect().top;
+    if (r.bottom > bottom || (force && r.top < top)) {
+      margin(s); s.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    }
   }
-  v.addEventListener('timeupdate', follow);
-  v.addEventListener('seeked', follow);
+  v.addEventListener('timeupdate', function () { follow(); });
+  v.addEventListener('seeked', function () { pending = null; follow(); });
+  // A #t=<seconds> address: cue the player there, paused (a link never
+  // starts playback), and mark and show that turn and sentence.
+  function cue() {
+    var m = /^#t=(\d+(?:\.\d+)?)$/.exec(location.hash);
+    if (!m) return;
+    var t = Number(m[1]);
+    v.pause();
+    if (v.readyState < 1) {
+      pending = t;
+      v.addEventListener('loadedmetadata', function () {
+        if (pending === null) return;
+        v.currentTime = pending;
+      }, { once: true });
+    } else {
+      pending = null;
+      v.currentTime = t;
+    }
+    cur = -1; said && said.classList.remove('said'); said = null;
+    follow(t, true);
+  }
+  window.addEventListener('hashchange', cue);
+  cue();
 })();
