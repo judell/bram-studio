@@ -40,6 +40,9 @@ video { width: 100%; background: #000; display: block; border-radius: 6px; }
 .s:hover { text-decoration: underline; text-decoration-color: var(--grip); }
 .s.said { background: var(--said); }
 a.s { color: inherit; text-decoration: none; }
+/* A range address's sentences (#t=<start>,<end>). */
+.s.quoted { text-decoration: underline; text-decoration-color: var(--link);
+  text-decoration-thickness: 2px; text-underline-offset: 4px; }
 @media (max-width: 720px) {
   .app { display: block; height: auto; }
   .split { display: none; }
@@ -48,3 +51,9 @@ a.s { color: inherit; text-decoration: none; }
   .right { overflow: visible; padding: 0 16px 64px; }
   .turn { grid-template-columns: 1fr; }
 }
+/* Play the passage: a range address the browser wouldn't autoplay. */
+.playq { display: block; width: 100%; margin: 0 0 10px; padding: 10px 14px; font: inherit;
+  font-weight: 600; color: #fff; background: var(--link); border: 0; border-radius: 8px;
+  cursor: pointer; text-align: left; }
+.playq:hover { filter: brightness(1.1); }
+.playq[hidden] { display: none; }
