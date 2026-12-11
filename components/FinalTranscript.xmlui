@@ -24,7 +24,8 @@
   var.cameBack="{$props.turn !== undefined &amp;&amp; $props.turn !== null &amp;&amp; $props.turn !== '' ? Number($props.turn) : null}"
   var.scrolledBack="{false}" var.landing="{null}" var.comparing="{false}" var.cmpA="{null}" var.cmpB="{null}" var.confirmDelete="{null}"
   var.findText="{''}" var.findNeedle="{''}" var.findCursor="{0}"
-  var.wordSel="{null}" var.batchMode="{false}" var.batch="{[]}" var.batchFull="{false}" var.batchSent="{null}" var.provCursor="{0}">
+  var.wordSel="{null}" var.batchMode="{false}" var.batch="{[]}" var.batchFull="{false}" var.batchSent="{null}" var.provCursor="{0}"
+  var.provRows="{[]}">
 
   <DataSource id="ft" when="{!!source}"
     url="{window.STUDIO_API + '/podcast/final-transcript?source=' + encodeURIComponent(source) + (pick !== null ? '&amp;n=' + pick : '') + (project ? '&amp;p=' + encodeURIComponent(project) : '')}" />
@@ -138,16 +139,36 @@
       batch = next;
     }
     // Provisional notes, in transcript order, each with the row it's in, for
-    // the Provisional ‹ › stepper.
-    function provList() {
+    // the Provisional ‹ › stepper: provRows, rebuilt by the ChangeListeners
+    // below when the notes or the rows change (provisional-stepper-rows-once).
+    // A note's row is the last row whose first word (w0) is at or before the
+    // note's first word: rows come in transcript order and word ids ascend,
+    // so it's a binary search over the rows, not a scan of every word. The
+    // scan cost 4.6 s of script time per click at 26 notes (xs-trace
+    // 20261211T065605): every callback runs in XMLUI's interpreter.
+    function rowOfWord(turns, id) {
+      let lo = 0, hi = turns.length - 1, k = -1;
+      while (lo <= hi) {
+        const m = (lo + hi) >> 1;
+        if (turns[m].w0 <= id) { k = m; lo = m + 1; } else hi = m - 1;
+      }
+      if (k < 0) return -1;
+      const wl = turns[k].wl || [];
+      return wl.length && id <= wl[wl.length - 1].id ? k : -1;
+    }
+    function buildProvRows() {
       const turns = (ft.value && ft.value.turns) || [];
-      return placedNotes().filter((n) => n.provisional)
-        .map((n) => ({ note: n, row: turns.findIndex((t) => (t.wl || []).some((w) => w.id === n.from)) }))
-        .filter((x) => x.row >= 0)
-        .sort((x, y) => x.note.from - y.note.from);
+      const out = [];
+      for (const n of placedNotes()) {
+        if (!n.provisional) continue;
+        const row = rowOfWord(turns, n.from);
+        if (row >= 0) out.push({ note: n, row });
+      }
+      out.sort((x, y) => x.note.from - y.note.from);
+      return out;
     }
     function provStep(d) {
-      const l = provList();
+      const l = provRows;
       if (!l.length) return;
       provCursor = ((provCursor + d) % l.length + l.length) % l.length;
       const k = l[provCursor].row;
@@ -300,8 +321,8 @@
         onDidChange="(v) => { batchMode = v; wordSel = null; }" />
       <!-- Provisional notes (posted by a batch): how many, and ‹ › to land
            each one's turn at the top, as Find does. -->
-      <HStack when="{provList().length > 0}" gap="$space-1" verticalAlignment="center">
-        <Text value="{'Provisional: ' + provList().length}" />
+      <HStack when="{provRows.length > 0}" gap="$space-1" verticalAlignment="center">
+        <Text value="{'Provisional: ' + provRows.length}" />
         <Button size="xs" variant="ghost" icon="chevronleft" onClick="provStep(-1)" />
         <Button size="xs" variant="ghost" icon="chevronright" onClick="provStep(1)" />
       </HStack>
@@ -349,6 +370,10 @@
          stays is what didn't get a note. Overlap, not equal ends, because
          the agent may trim an anchor ("like David Recordon" → "David
          Recordon"). Each clearing logs podcast-page: batch-cleared. -->
+    <!-- The stepper's list (provRows) follows the notes and the rows; see
+         buildProvRows. Two listeners: each loads on its own. -->
+    <ChangeListener listenTo="{notesDs.value}" onDidChange="() => { provRows = buildProvRows(); }" />
+    <ChangeListener listenTo="{ft.value}" onDidChange="() => { provRows = buildProvRows(); }" />
     <ChangeListener listenTo="{notesDs.value}"
       onDidChange="() => {
         if (!batch.length) return;
