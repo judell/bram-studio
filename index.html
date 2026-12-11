@@ -53,6 +53,22 @@
       window.studioSettingsExpandAllSave = function (on) {
         try { window.localStorage.setItem("studio.settingsExpandAll", on ? "1" : "0"); } catch (e) {}
       };
+      // Final transcript's Batch (batch-selections-survive-reload): the
+      // passages gathered to annotate, per source, so a reload, a remount or
+      // a project switch doesn't lose them. Blocked storage: nothing saved.
+      window.studioBatchLoad = function (source) {
+        try {
+          const v = JSON.parse(window.localStorage.getItem("studio.batch:" + source) || "[]");
+          return Array.isArray(v) ? v : [];
+        } catch (e) { return []; }
+      };
+      window.studioBatchSave = function (source, list) {
+        try {
+          const key = "studio.batch:" + source;
+          if (list && list.length) window.localStorage.setItem(key, JSON.stringify(list));
+          else window.localStorage.removeItem(key);
+        } catch (e) {}
+      };
       // Studio is macOS-only for now (#8): on Windows the welcome face
       // disclaims support instead of offering Get me going.
       window.studioOnWindows = /win/i.test((navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || '');

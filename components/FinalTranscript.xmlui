@@ -25,7 +25,7 @@
   var.scrolledBack="{false}" var.landing="{null}" var.comparing="{false}" var.cmpA="{null}" var.cmpB="{null}" var.confirmDelete="{null}"
   var.findText="{''}" var.findNeedle="{''}" var.findCursor="{0}"
   var.wordSel="{null}" var.batchMode="{false}" var.batch="{[]}" var.batchFull="{false}" var.batchSent="{null}" var.provCursor="{0}"
-  var.provRows="{[]}">
+  var.provRows="{[]}" var.batchFor="{null}">
 
   <DataSource id="ft" when="{!!source}"
     url="{window.STUDIO_API + '/podcast/final-transcript?source=' + encodeURIComponent(source) + (pick !== null ? '&amp;n=' + pick : '') + (project ? '&amp;p=' + encodeURIComponent(project) : '')}" />
@@ -374,6 +374,31 @@
          buildProvRows. Two listeners: each loads on its own. -->
     <ChangeListener listenTo="{notesDs.value}" onDidChange="() => { provRows = buildProvRows(); }" />
     <ChangeListener listenTo="{ft.value}" onDidChange="() => { provRows = buildProvRows(); }" />
+    <!-- The batch survives a reload, a remount or a project switch
+         (batch-selections-survive-reload): when a source's rows arrive, its
+         saved batch comes back (items whose words are gone, after a
+         Transcribe, dropped), with Batch on if any did; batchFor names the
+         source the batch belongs to. Every change after that is saved, and
+         only then, so the empty list a page starts with never overwrites a
+         saved one. -->
+    <ChangeListener listenTo="{ft.value}"
+      onDidChange="() => {
+        if (!ft.value || !source || batchFor === source) return;
+        const turns = ft.value.turns || [];
+        const saved = window.studioBatchLoad(source).filter((b) => {
+          const t = turns.find((x) => x.i === b.turn);
+          const ids = ((t &amp;&amp; t.wl) || []).map((x) => x.id);
+          return ids.includes(b.from) &amp;&amp; ids.includes(b.to);
+        });
+        batch = saved;
+        batchFull = false;
+        if (saved.length) batchMode = true;
+        batchFor = source;
+        Actions.callApi({ url: window.STUDIO_API + '/podcast/log', method: 'post', invalidates: [],
+                          body: { ev: 'batch-restored', items: saved.length } });
+      }" />
+    <ChangeListener listenTo="{batch}"
+      onDidChange="() => { if (batchFor === source) window.studioBatchSave(source, batch); }" />
     <ChangeListener listenTo="{notesDs.value}"
       onDidChange="() => {
         if (!batch.length) return;
