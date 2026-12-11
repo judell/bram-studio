@@ -3658,6 +3658,50 @@ def final_url(rel):
     return f"http://127.0.0.1:{PORT}/exports/finals/{urllib.parse.quote(rel)}"
 
 
+# An audio-only final's .mp3 (html-export-from-metadata): <name>-v<N>.mp3
+# beside its .mp4, what Download audio hands over and the HTML export
+# plays. Made after Make, and on demand when asked for and missing (finals
+# made before). Encoded following the .mp4's timestamps: its paragraph
+# clips overlap by a fraction of a millisecond at each join, which a player
+# of the .mp4 skips but a plain conversion keeps (Blyth: 2.75 s long, the
+# transcript drifting late). One encode at a time; the length is checked
+# against the final's secs and logged.
+MP3_LOCK = threading.Lock()
+
+
+def final_mp3(source, n):
+    base = final_name(source)
+    mp4 = os.path.join(finals_dir(), f"{base}-v{n}.mp4")
+    mp3 = os.path.join(finals_dir(), f"{base}-v{n}.mp3")
+    if not os.path.isfile(mp4):
+        return None
+    with MP3_LOCK:
+        if os.path.isfile(mp3) and os.path.getmtime(mp3) >= os.path.getmtime(mp4):
+            return mp3
+        t_start = time.time()
+        tmp = os.path.join(finals_dir(), f".{base}-v{n}.tmp.mp3")
+        r = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", mp4, "-vn",
+                            "-af", "aresample=async=1:min_hard_comp=0.01:first_pts=0",
+                            "-c:a", "libmp3lame", "-b:a", "192k", tmp], capture_output=True, text=True)
+        if r.returncode or not os.path.isfile(tmp):
+            print(f"final mp3 failed source={source} v={n} error="
+                  f"{(r.stderr.strip().splitlines() or ['ffmpeg failed'])[-1]}", flush=True)
+            return None
+        os.replace(tmp, mp3)
+        p = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", mp3],
+                           capture_output=True, text=True)
+        try:
+            secs = float(p.stdout.strip())
+        except ValueError:
+            secs = None
+        want = (video_info(source, n) or {}).get("secs")
+        off = round(secs - want, 3) if secs is not None and want else None
+        print(f"final mp3 source={source} v={n} secs={secs} want={want} off={off}"
+              f"{' MISMATCH' if off is not None and abs(off) > 0.05 else ''} "
+              f"encode={time.time() - t_start:.1f}", flush=True)
+        return mp3
+
+
 def versions(source, kind):
     # [(n, info)] newest first; kind "video" or "transcript".
     base = final_name(source) + ("-transcript" if kind == "transcript" else "")
@@ -3873,6 +3917,8 @@ def make_final(source):
         os.replace(os.path.join(finals_dir(), f".{base}-v{num}.json.tmp"),
                    os.path.join(finals_dir(), f"{base}-v{num}.json"))
         link_latest_video(source)
+        if not source_has_video(source):
+            threading.Thread(target=final_mp3, args=(source, num), daemon=True).start()
         print(f"final video source={source} v={num} paras={len(clips)} secs={at:.1f} "
               f"render={t_render - t_start:.1f} join={time.time() - t_render:.1f}", flush=True)
         push({"final": source, "finished": True, "n": num})
@@ -3898,15 +3944,17 @@ def final_state(db, source):
     adopt_unversioned(db, source)
     base = final_name(source)
     now = audio_versions(db, source)
+    # audioOnly: the source has no picture (an .mp3), so what Make makes is
+    # sound alone and the page calls it audio (podcast-mp3-sources); its
+    # download is the .mp3 (final_mp3), its player still the .mp4.
+    audio_only = source in source_paths() and not source_has_video(source)
     vs = []
     for n, info in versions(source, "video"):
         if os.path.isfile(os.path.join(finals_dir(), f"{base}-v{n}.mp4")):
             vs.append({"n": n, "url": final_url(f"{base}-v{n}.mp4"), "secs": info["secs"],
+                       "download": final_url(f"{base}-v{n}.mp3") if audio_only else None,
                        "madeAt": info["madeAt"], "current": is_current(now, info)})
-    # audioOnly: the source has no picture (an .mp3), so what Make makes is
-    # sound alone and the page calls it audio (podcast-mp3-sources).
-    out = {"making": finals.get(source), "versions": vs, "exists": bool(vs),
-           "audioOnly": source in source_paths() and not source_has_video(source)}
+    out = {"making": finals.get(source), "versions": vs, "exists": bool(vs), "audioOnly": audio_only}
     if vs:
         out.update({k: vs[0][k] for k in ("n", "url", "secs", "madeAt", "current")})
     return out
@@ -4355,7 +4403,10 @@ def transcript_html(source, snap):
     base = final_name(source)
     meta = project_meta(read_project(studio_paths.PROJECT))
     title = meta["title"] or os.path.splitext(source)[0]
-    video = f"{base}-v{snap['video']}.mp4"
+    # An audio-only source (an .mp3) plays its final's .mp3 (final_mp3) in
+    # an <audio> player, the scrubber alone; a video source its .mp4.
+    audio_only = source in source_paths() and not source_has_video(source)
+    video = f"{base}-v{snap['video']}.{'mp3' if audio_only else 'mp4'}"
     # Settings › Metadata's Video address, when set, is the folder the video
     # is at; else the video is expected beside the page (2026-12-01: a page
     # opened from Downloads showed no video). For ioh-2-ioh-final-v2.mp4:
@@ -4367,9 +4418,14 @@ def transcript_html(source, snap):
     video_src = urllib.parse.quote(video)
     if meta["videoBase"]:
         video_src = meta["videoBase"].rstrip("/") + "/" + video_src
-    lead =(f"<p class=\"date\">{esc(meta['date'])}</p>" if meta["date"] else "") \
-        + "".join(f"<p class=\"summary\">{esc(p.strip())}</p>"
+    # The heading is the title when there is one (none, not the file name,
+    # without); the summary is Markdown (links, *italic*), rendered as a
+    # note is (note_html), a paragraph per blank-line-separated block.
+    lead = (f"<h1>{esc(meta['title'])}</h1>" if meta["title"] else "") \
+        + (f"<p class=\"date\">{esc(meta['date'])}</p>" if meta["date"] else "") \
+        + "".join(f"<p class=\"summary\">{note_html(p.strip())}</p>"
                   for p in re.split(r"\n\s*\n", meta["summary"]) if p.strip())
+    player = "audio" if audio_only else "video"
     # Each turn's words (grouped as turns_of groups them: a new turn at each
     # change of speaker), split into sentences at . ? or ! (closing quotes
     # and brackets allowed after), each a span stamped with its first word's
@@ -4439,9 +4495,8 @@ def transcript_html(source, snap):
         f"<title>{esc(title)}</title><style>{export_file('transcript.css')}{export_file('notes.css') if notes else ''}</style></head>"
         f"<body><div class=\"app\" data-show-transcript=\"{'1' if meta['showTranscript'] else '0'}\">"
         "<section class=\"left\">"
-        "<button class=\"toggle\" type=\"button\" aria-pressed=\"false\">Hide transcript</button>"
-        f"<h1>{esc(title)}</h1>{lead}"
-        f"<video id=\"video\" controls preload=\"metadata\" src=\"{esc(video_src)}\"></video>"
+        f"{lead}"
+        f"<{player} id=\"video\" controls preload=\"metadata\" src=\"{esc(video_src)}\"></{player}>"
         "</section><div class=\"split\" role=\"separator\" aria-orientation=\"vertical\" "
         "aria-label=\"Resize the video and transcript\" aria-valuemin=\"20\" aria-valuemax=\"80\" "
         "aria-valuenow=\"45\" tabindex=\"0\"></div><section class=\"right\">\n" + "\n".join(rows)
@@ -4522,7 +4577,7 @@ def delete_final(source, kind, n):
     # One version, its files; a deleted video's transcripts keep their text
     # but lose their player. Returns whether it existed.
     base = final_name(source) + ("-transcript" if kind == "transcript" else "")
-    exts = (".md", ".json") if kind == "transcript" else (".mp4", ".json")
+    exts = (".md", ".json") if kind == "transcript" else (".mp4", ".mp3", ".json")
     found = False
     for ext in exts:
         try:
@@ -5535,6 +5590,14 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
     def send_head(self):
         path = self.translate_path(self.path)
+        # An audio-only final's .mp3, asked for before it was made (a final
+        # made before html-export-from-metadata): made now, then served.
+        m3 = re.match(r"/exports/finals/(.+)-v(\d+)\.mp3$",
+                      urllib.parse.unquote(urllib.parse.urlparse(self.path).path))
+        if m3 and not os.path.isfile(path):
+            src = next((s for s in source_paths() if final_name(s) == m3.group(1)), None)
+            if src and not source_has_video(src):
+                final_mp3(src, int(m3.group(2)))
         m = re.match(r"bytes=(\d*)-(\d*)$", self.headers.get("Range", ""))
         if not m or not os.path.isfile(path):
             return super().send_head()

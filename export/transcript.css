@@ -17,16 +17,15 @@ body { margin: 0; background: var(--bg); color: var(--fg);
   margin-top: -20px; border-radius: 2px; background: var(--grip); }
 .split:hover, .split:focus-visible, .split.drag { background: var(--grip); outline: none; }
 .left { position: relative; }
-.toggle { position: absolute; top: 14px; right: 16px; font: inherit; font-size: 0.8rem;
-  color: var(--link); background: none; border: 1px solid var(--rule); border-radius: 6px;
-  padding: 2px 10px; cursor: pointer; }
-.toggle:hover { border-color: var(--link); }
 .app.solo { grid-template-columns: 1fr; }
 .app.solo .split, .app.solo .right { display: none; }
-h1 { font-size: 1.2rem; margin: 0 0 4px; padding-right: 9em; }
+h1 { font-size: 1.2rem; margin: 0 0 4px; }
 .date { color: var(--muted); font-size: 0.9rem; margin: 0 0 8px; }
-.summary { margin: 0 0 10px; font-size: 0.95rem; }
+.summary { margin: 0 0 12px; }
+.summary a { color: var(--link); text-decoration: none; }
+.summary a:hover { text-decoration: underline; }
 video { width: 100%; background: #000; display: block; border-radius: 6px; }
+audio { width: 100%; display: block; }
 .turn { display: grid; grid-template-columns: 4.5em 1fr; gap: 0 12px; padding: 14px 0;
   border-bottom: 1px solid var(--rule); }
 .turn a.t { color: var(--link); text-decoration: none; font-variant-numeric: tabular-nums;

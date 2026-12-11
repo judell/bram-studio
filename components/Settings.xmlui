@@ -132,7 +132,7 @@
         summary="{'Metadata for ' + (openProject.value ? openProject.value.name : 'this project') + ' · title, date, summary, video'}">
         <VStack gap="$space-3">
           <Text variant="secondary" fontSize="$fontSize-sm"
-            value="What this recording is. The HTML transcript export shows the title, date and summary; without a title it uses the recording's file name." />
+            value="What this recording is. The HTML transcript export shows the title, date and summary above its player; without a title it has no heading. The summary is Markdown: [a link](https://…) and *italic* work." />
           <HStack verticalAlignment="center">
             <Text value="Title" width="120px" />
             <TextBox id="metaTitle" width="480px" initialValue="{openProject.value.meta ? openProject.value.meta.title : ''}" />

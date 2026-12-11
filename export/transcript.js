@@ -62,24 +62,9 @@ document.addEventListener('click', function (e) {
     if (e.key === 'ArrowLeft') { set(now - 2); save(); e.preventDefault(); }
     if (e.key === 'ArrowRight') { set(now + 2); save(); e.preventDefault(); }
   });
-  // Show / hide the transcript: the page's default (the project's
-  // setting, data-show-transcript), unless this viewer chose otherwise on
-  // this page (remembered per page address).
-  var toggle = document.querySelector('.toggle'), SOLO = 'transcript-hidden:' + location.pathname;
-  function solo(on) {
-    app.classList.toggle('solo', on);
-    toggle.textContent = on ? 'Show transcript' : 'Hide transcript';
-    toggle.setAttribute('aria-pressed', on ? 'true' : 'false');
-  }
-  var hidden = app.dataset.showTranscript !== '1';
-  try { var mine = localStorage.getItem(SOLO); if (mine !== null) hidden = mine === '1'; } catch (e) {}
-  solo(hidden);
-  toggle.addEventListener('click', function () {
-    var on = !app.classList.contains('solo');
-    solo(on);
-    try { localStorage.setItem(SOLO, on ? '1' : '0'); } catch (e) {}
-    cur = -1; follow();
-  });
+  // Whether the transcript shows: the project's setting (Settings ›
+  // Metadata, data-show-transcript), fixed for the page; no button.
+  if (app.dataset.showTranscript !== '1') app.classList.add('solo');
   // Follow the video: the turn it has reached is marked and put at the top
   // of the transcript, and stays there until the next turn starts.
   var v = document.getElementById('video'), left = document.querySelector('.left');
