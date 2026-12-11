@@ -6522,6 +6522,10 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         posters = os.path.join(ROOT, ".preview", "posters")
         out = os.path.join(posters, jpg)
         if not os.path.isfile(out):
+            # An audio-only final (an .mp3 podcast's) has no frame to take:
+            # a normal state, so 404 and no log line.
+            if "0" not in probe(path, "stream_disposition=attached_pic", "v").split():
+                return self.send_json(404, {"error": "no picture"})
             os.makedirs(posters, exist_ok=True)
             r = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", path,
                                 "-frames:v", "1", "-q:v", "4", out + ".tmp.jpg"], capture_output=True, text=True)
