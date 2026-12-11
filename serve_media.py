@@ -4036,220 +4036,12 @@ def save_transcript_version(db, source, made_at=None):
     return num
 
 
-TRANSCRIPT_HTML_STYLE = """
-:root { --bg: #fff; --fg: #1d1f23; --muted: #5d6470; --rule: #e3e6ea; --link: #2a62c9;
-  --grip: #c9ced6; --left: 60%; --now: #eef3fc; --said: #cfe0fb; }
-@media (prefers-color-scheme: dark) {
-  :root { --bg: #16181c; --fg: #e8eaed; --muted: #9aa1ac; --rule: #2c3036; --link: #8ab4f8;
-    --grip: #3a3f47; --now: #1f2a3a; --said: #2d4466; }
-}
-* { box-sizing: border-box; }
-html, body { height: 100%; }
-body { margin: 0; background: var(--bg); color: var(--fg);
-  font: 17px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
-.app { display: grid; grid-template-columns: var(--left) 8px 1fr; height: 100vh; }
-.left { overflow: auto; padding: 16px; }
-.right { overflow: auto; padding: 0 20px 64px; }
-.split { cursor: col-resize; background: var(--rule); touch-action: none; position: relative; }
-.split::after { content: ""; position: absolute; top: 50%; left: 2px; width: 4px; height: 40px;
-  margin-top: -20px; border-radius: 2px; background: var(--grip); }
-.split:hover, .split:focus-visible, .split.drag { background: var(--grip); outline: none; }
-.left { position: relative; }
-.toggle { position: absolute; top: 14px; right: 16px; font: inherit; font-size: 0.8rem;
-  color: var(--link); background: none; border: 1px solid var(--rule); border-radius: 6px;
-  padding: 2px 10px; cursor: pointer; }
-.toggle:hover { border-color: var(--link); }
-.app.solo { grid-template-columns: 1fr; }
-.app.solo .split, .app.solo .right { display: none; }
-h1 { font-size: 1.2rem; margin: 0 0 4px; padding-right: 9em; }
-.date { color: var(--muted); font-size: 0.9rem; margin: 0 0 8px; }
-.summary { margin: 0 0 10px; font-size: 0.95rem; }
-video { width: 100%; background: #000; display: block; border-radius: 6px; }
-.turn { display: grid; grid-template-columns: 4.5em 1fr; gap: 0 12px; padding: 14px 0;
-  border-bottom: 1px solid var(--rule); }
-.turn a.t { color: var(--link); text-decoration: none; font-variant-numeric: tabular-nums;
-  font-size: 0.9rem; padding-top: 2px; }
-.turn a.t:hover { text-decoration: underline; }
-.who { font-weight: 600; }
-.unsure { color: var(--muted); font-weight: 400; }
-.turn p { margin: 2px 0 0; }
-.turn.now { background: var(--now); box-shadow: -20px 0 0 var(--now), 20px 0 0 var(--now); }
-.s { cursor: pointer; border-radius: 3px; }
-.s:hover { text-decoration: underline; text-decoration-color: var(--grip); }
-.s.said { background: var(--said); }
-@media (max-width: 720px) {
-  .app { display: block; height: auto; }
-  .split { display: none; }
-  .left { position: sticky; top: 0; z-index: 1; background: var(--bg); border-bottom: 1px solid var(--rule); }
-  .left video { max-height: 35vh; }
-  .right { overflow: visible; padding: 0 16px 64px; }
-  .turn { grid-template-columns: 1fr; }
-}
-"""
-
-TRANSCRIPT_HTML_SCRIPT = """
-document.addEventListener('click', function (e) {
-  var a = e.target.closest('a.t, .s');
-  if (!a) return;
-  var v = document.getElementById('video');
-  if (!v) return;
-  e.preventDefault();
-  v.currentTime = Number(a.dataset.t);
-  var p = v.play();
-  if (p && p.catch) p.catch(function () {});
-});
-(function () {
-  var app = document.querySelector('.app'), split = document.querySelector('.split');
-  var KEY = 'transcript-split', pct = null;
-  function set(p) {
-    pct = Math.min(80, Math.max(20, p));
-    app.style.setProperty('--left', pct + '%');
-    split.setAttribute('aria-valuenow', Math.round(pct));
-  }
-  try { var saved = Number(localStorage.getItem(KEY)); if (saved) set(saved); } catch (e) {}
-  function save() { try { if (pct !== null) localStorage.setItem(KEY, String(pct)); } catch (e) {} }
-  split.addEventListener('pointerdown', function (e) {
-    split.setPointerCapture(e.pointerId); split.classList.add('drag'); e.preventDefault();
-  });
-  split.addEventListener('pointermove', function (e) {
-    if (!split.hasPointerCapture(e.pointerId)) return;
-    var r = app.getBoundingClientRect();
-    set((e.clientX - r.left) / r.width * 100);
-  });
-  split.addEventListener('pointerup', function (e) {
-    split.releasePointerCapture(e.pointerId); split.classList.remove('drag'); save();
-  });
-  split.addEventListener('keydown', function (e) {
-    var now = pct === null ? 45 : pct;
-    if (e.key === 'ArrowLeft') { set(now - 2); save(); e.preventDefault(); }
-    if (e.key === 'ArrowRight') { set(now + 2); save(); e.preventDefault(); }
-  });
-  // Show / hide the transcript: the page's default (the project's
-  // setting, data-show-transcript), unless this viewer chose otherwise on
-  // this page (remembered per page address).
-  var toggle = document.querySelector('.toggle'), SOLO = 'transcript-hidden:' + location.pathname;
-  function solo(on) {
-    app.classList.toggle('solo', on);
-    toggle.textContent = on ? 'Show transcript' : 'Hide transcript';
-    toggle.setAttribute('aria-pressed', on ? 'true' : 'false');
-  }
-  var hidden = app.dataset.showTranscript !== '1';
-  try { var mine = localStorage.getItem(SOLO); if (mine !== null) hidden = mine === '1'; } catch (e) {}
-  solo(hidden);
-  toggle.addEventListener('click', function () {
-    var on = !app.classList.contains('solo');
-    solo(on);
-    try { localStorage.setItem(SOLO, on ? '1' : '0'); } catch (e) {}
-    cur = -1; follow();
-  });
-  // Follow the video: the turn it has reached is marked and put at the top
-  // of the transcript, and stays there until the next turn starts.
-  var v = document.getElementById('video'), left = document.querySelector('.left');
-  var turns = Array.prototype.slice.call(document.querySelectorAll('.turn'));
-  var times = turns.map(function (t) { return Number(t.querySelector('a.t').dataset.t); });
-  var cur = -1, said = null, right = document.querySelector('.right');
-  function last(list, t) {
-    var k = -1, lo = 0, hi = list.length - 1;
-    while (lo <= hi) { var m = (lo + hi) >> 1; if (list[m] <= t) { k = m; lo = m + 1; } else hi = m - 1; }
-    return k;
-  }
-  function pinned() { return getComputedStyle(left).position === 'sticky'; }
-  // Stacked (narrow): the video sits pinned above, so stop below it.
-  function margin(el) { el.style.scrollMarginTop = pinned() ? left.offsetHeight + 'px' : '0px'; }
-  function follow() {
-    if (app.classList.contains('solo') || !turns.length) return;
-    var t = v.currentTime + 0.05, k = last(times, t);
-    if (k !== cur) {
-      if (cur >= 0) turns[cur].classList.remove('now');
-      cur = k;
-      if (k >= 0) {
-        turns[k].classList.add('now');
-        margin(turns[k]);
-        turns[k].scrollIntoView({ block: 'start', behavior: 'smooth' });
-      }
-    }
-    // The sentence being spoken, within the turn: marked; scrolled to only
-    // when it has gone below the visible part of the transcript (a long
-    // turn), so the text doesn't move with every sentence.
-    var s = null;
-    if (k >= 0) {
-      var spans = turns[k].querySelectorAll('.s');
-      var j = last(Array.prototype.map.call(spans, function (x) { return Number(x.dataset.t); }), t);
-      s = j >= 0 ? spans[j] : null;
-    }
-    if (s === said) return;
-    if (said) said.classList.remove('said');
-    said = s;
-    if (!s) return;
-    s.classList.add('said');
-    var r = s.getBoundingClientRect();
-    var bottom = pinned() ? window.innerHeight : right.getBoundingClientRect().bottom;
-    if (r.bottom > bottom) { margin(s); s.scrollIntoView({ block: 'start', behavior: 'smooth' }); }
-  }
-  v.addEventListener('timeupdate', follow);
-  v.addEventListener('seeked', follow);
-})();
-"""
-
-
-NOTE_STYLE = """
-:root { --note: #fff3c4; --pop: #fff; --popbd: #c9ced6; }
-@media (prefers-color-scheme: dark) { :root { --note: #4a4020; --pop: #23262b; --popbd: #3a3f47; } }
-.note { background: var(--note); border-radius: 3px; }
-.nw { position: relative; display: inline; }
-.ni { font: inherit; font-size: 0.85em; line-height: 1; color: var(--link); background: none;
-  border: 0; padding: 0 2px; margin-left: 2px; cursor: pointer; vertical-align: baseline; }
-.np { display: none; position: absolute; left: 0; top: calc(100% - 2px); z-index: 5; width: max-content;
-  max-width: min(360px, calc(100vw - 32px)); padding: 8px 12px; background: var(--pop); color: var(--fg);
-  border: 1px solid var(--popbd); border-radius: 8px; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
-  font-size: 0.9rem; line-height: 1.45; cursor: auto; text-decoration: none; text-align: left; }
-.nw.open .np { display: block; }
-@media (hover: hover) { .nw:hover .np { display: block; } }
-.np a { color: var(--link); text-decoration: underline; }
-.np code { font-family: ui-monospace, Menlo, monospace; font-size: 0.9em; }
-.np-p, .np-ul { display: block; }
-.np-p + .np-p, .np-p + .np-ul, .np-ul + .np-p { margin-top: 0.5em; }
-.np-li { display: list-item; list-style: disc; margin-left: 1.2em; }
-"""
-
-NOTE_SCRIPT = """
-(function () {
-  // Click or tap the ⓘ to open its note, Escape or a click elsewhere to
-  // close it. Capture phase, so a click here never reaches the sentence's
-  // click-to-play. The popup is kept inside the window.
-  function place(nw) {
-    var p = nw.querySelector('.np');
-    p.style.left = '0px';
-    var r = p.getBoundingClientRect(), shift = 0, w = document.documentElement.clientWidth;
-    if (r.right > w - 8) shift = w - 8 - r.right;
-    if (r.left + shift < 8) shift = 8 - r.left;
-    p.style.left = shift + 'px';
-  }
-  function close(except) {
-    document.querySelectorAll('.nw.open').forEach(function (n) {
-      if (n === except) return;
-      n.classList.remove('open');
-      n.querySelector('.ni').setAttribute('aria-expanded', 'false');
-    });
-  }
-  document.addEventListener('click', function (e) {
-    var nw = e.target.closest('.nw');
-    close(nw);
-    if (!nw) return;
-    e.stopPropagation();
-    if (e.target.closest('.np')) return;
-    var on = !nw.classList.contains('open');
-    nw.classList.toggle('open', on);
-    nw.querySelector('.ni').setAttribute('aria-expanded', on ? 'true' : 'false');
-    if (on) place(nw);
-  }, true);
-  document.addEventListener('mouseover', function (e) {
-    var nw = e.target.closest('.nw');
-    if (nw) place(nw);
-  });
-  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') close(null); });
-})();
-"""
+# The exported transcript page's CSS and JavaScript live in export/
+# (transcript.css, transcript.js, notes.css, notes.js), read at export time
+# and inlined so the page stays one standalone file.
+def export_file(name):
+    with open(os.path.join(HERE, "export", name), encoding="utf-8") as f:
+        return f.read()
 
 
 def note_holds(have, words, raw):
@@ -4609,7 +4401,7 @@ def transcript_html(source, snap):
     return (
         "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">"
         "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
-        f"<title>{esc(title)}</title><style>{TRANSCRIPT_HTML_STYLE}{NOTE_STYLE if notes else ''}</style></head>"
+        f"<title>{esc(title)}</title><style>{export_file('transcript.css')}{export_file('notes.css') if notes else ''}</style></head>"
         f"<body><div class=\"app\" data-show-transcript=\"{'1' if meta['showTranscript'] else '0'}\">"
         "<section class=\"left\">"
         "<button class=\"toggle\" type=\"button\" aria-pressed=\"false\">Hide transcript</button>"
@@ -4618,8 +4410,8 @@ def transcript_html(source, snap):
         "</section><div class=\"split\" role=\"separator\" aria-orientation=\"vertical\" "
         "aria-label=\"Resize the video and transcript\" aria-valuemin=\"20\" aria-valuemax=\"80\" "
         "aria-valuenow=\"45\" tabindex=\"0\"></div><section class=\"right\">\n" + "\n".join(rows)
-        + f"\n</section></div><script>{TRANSCRIPT_HTML_SCRIPT}</script>"
-        + (f"<script>{NOTE_SCRIPT}</script>" if notes else "") + "</body></html>\n")
+        + f"\n</section></div><script>{export_file('transcript.js')}</script>"
+        + (f"<script>{export_file('notes.js')}</script>" if notes else "") + "</body></html>\n")
 
 
 def transcript_summary(source, snap, latest_video):

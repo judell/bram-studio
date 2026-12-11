@@ -1,0 +1,18 @@
+
+:root { --note: #fff3c4; --pop: #fff; --popbd: #c9ced6; }
+@media (prefers-color-scheme: dark) { :root { --note: #4a4020; --pop: #23262b; --popbd: #3a3f47; } }
+.note { background: var(--note); border-radius: 3px; }
+.nw { position: relative; display: inline; }
+.ni { font: inherit; font-size: 0.85em; line-height: 1; color: var(--link); background: none;
+  border: 0; padding: 0 2px; margin-left: 2px; cursor: pointer; vertical-align: baseline; }
+.np { display: none; position: absolute; left: 0; top: calc(100% - 2px); z-index: 5; width: max-content;
+  max-width: min(360px, calc(100vw - 32px)); padding: 8px 12px; background: var(--pop); color: var(--fg);
+  border: 1px solid var(--popbd); border-radius: 8px; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+  font-size: 0.9rem; line-height: 1.45; cursor: auto; text-decoration: none; text-align: left; }
+.nw.open .np { display: block; }
+@media (hover: hover) { .nw:hover .np { display: block; } }
+.np a { color: var(--link); text-decoration: underline; }
+.np code { font-family: ui-monospace, Menlo, monospace; font-size: 0.9em; }
+.np-p, .np-ul { display: block; }
+.np-p + .np-p, .np-p + .np-ul, .np-ul + .np-p { margin-top: 0.5em; }
+.np-li { display: list-item; list-style: disc; margin-left: 1.2em; }
