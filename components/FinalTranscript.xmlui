@@ -19,7 +19,7 @@
      No player here (2026-11-14: "don't need video on this page"): the
      times say where each turn is in the version's video, on the Final
      video page. -->
-<Component name="FinalTranscript" var.source="{($props.sources || [])[0] || ''}" var.busy="{null}" var.project="{$props.project || ''}"
+<Component name="FinalTranscript" var.source="{($props.sources || [])[0] || ''}" var.busy="{null}" var.justStopped="{false}" var.project="{$props.project || ''}"
   var.pick="{$props.n !== undefined &amp;&amp; $props.n !== null &amp;&amp; $props.n !== '' ? Number($props.n) : null}"
   var.cameBack="{$props.turn !== undefined &amp;&amp; $props.turn !== null &amp;&amp; $props.turn !== '' ? Number($props.turn) : null}"
   var.scrolledBack="{false}" var.landing="{null}" var.comparing="{false}" var.cmpA="{null}" var.cmpB="{null}" var.confirmDelete="{null}"
@@ -40,7 +40,9 @@
     onMessage="(m) => {
       if (m.matching === source) {
         if (m.error) { busy = null; toast.error('Matching voices: ' + m.error); }
+        else if (m.stopped) { busy = null; justStopped = true; toast('Matching stopped'); }
         else if (!m.finished) busy = m;
+        else if (justStopped) justStopped = false;
         else busy = { writing: true };
       }
       else if (m.finalTranscript === source) {
@@ -204,6 +206,14 @@
         toast.error(e.message);
       }
     }
+    function stopMatching() {
+      try {
+        Actions.callApi({ url: window.STUDIO_API + '/speakers/propagate/stop', method: 'post', invalidates: [],
+                          body: { source } });
+      } catch (e) {
+        toast.error(e.message);
+      }
+    }
     function remove(n) {
       confirmDelete = null;
       try {
@@ -249,6 +259,7 @@
         tooltip="{ft.value &amp;&amp; ft.value.upToDate ? 'Up to date: made from the newest final video with the samples you have now. Add samples or remake the video first.' : ''}"
         onClick="make()" />
       <Spinner when="{!!progress()}" />
+      <Button when="{!!progress() &amp;&amp; !progress().writing}" size="xs" variant="ghost" label="Stop" onClick="stopMatching()" />
       <Text variant="secondary" value="{line()}" />
       <SpaceFiller />
       <Switch when="{all().length > 1}" label="Compare" labelPosition="end" initialValue="{false}"

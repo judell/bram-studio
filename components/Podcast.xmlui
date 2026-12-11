@@ -267,7 +267,7 @@
       if (!s) return 'Samples';
       const flagged = s.stretches.filter((x) => x.flags.length).length;
       return s.stretches.length + ' samples'
-        + (s.checking ? ' · checking…' : s.checked ? (flagged ? ' · ⚠ ' + flagged + ' with someone else in them' : ' · all clean') : '');
+        + (s.checking ? ' · checking…' : s.waiting ? ' · checked after matching' : s.checked ? (flagged ? ' · ⚠ ' + flagged + ' with someone else in them' : ' · all clean') : '');
     }
     function taggedLine() {
       const st = speakerStats.value;

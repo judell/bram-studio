@@ -2391,7 +2391,14 @@ NOTE_CONTEXT_COLS = (("raw", "TEXT"), ("prefix", "TEXT"), ("suffix", "TEXT"), ("
                      ("anchored", "TEXT"), ("was", "TEXT"))
 checking = {}  # source -> {"started"} while a round-trip check runs (check_text)
 opining = {}  # source -> {"engine", "queued": [...], "done_s", "duration_s"} while a second opinion is heard (run_opinion)
-matching = {}  # source -> {"done", "total"} while voiceprint.py runs (match_speakers)
+matching = {}  # source -> {"done", "total", "proc", "stopped"} while voiceprint.py runs (match_speakers); updated in place
+
+
+def matching_view(source):
+    # What the pages are told of a match: its progress, never its process.
+    # Call with TRANSCRIBE_LOCK held or not: the fields are read once.
+    state = matching.get(source)
+    return {"done": state["done"], "total": state["total"]} if state else None
 SPEAKER_MODEL = os.environ.get("SPEAKER_MODEL", os.path.expanduser(
     "~/.local/share/speech-models/nemo_en_titanet_small.onnx"))
 PARAKEET_MODEL = os.environ.get("PARAKEET_MODEL", os.path.expanduser(
@@ -2503,8 +2510,12 @@ def sample_list(db, source):
                                "toId": inside[-1][1] if inside else None})
         r["key"] = f"{r['fromId']}-{r['toId']}-{r['speaker']}"
     due = not current and bool(out) and os.path.isfile(SPEECH_PYTHON) and os.path.isfile(SPEAKER_MODEL)
+    # A match running on this source holds the check back (the two compete for
+    # the CPU); match_speakers' notify("words") asks for the list again.
+    with TRANSCRIBE_LOCK:
+        waiting = source in matching
     with SAMPLE_LOCK:
-        if due:
+        if due and not waiting:
             if source in sample_checks:
                 if sample_checks[source].get("key") != key:
                     sample_checks[source]["rerun"] = True
@@ -2512,14 +2523,19 @@ def sample_list(db, source):
                 sample_checks[source] = {"rerun": False, "key": key}
                 threading.Thread(target=check_samples, args=(source,), daemon=True).start()
         checking = source in sample_checks
+    if waiting and due:
+        return {"stretches": out, "checked": current, "checking": False, "waiting": True}
     return {"stretches": out, "checked": current, "checking": checking}
 
 
 def match_speakers(source):
     # The background half of POST /speakers/propagate: voiceprint.py over
     # the source, then its speakers written to the words you didn't tag
-    # (speaker_how 'voiceprint'), replacing the last run's.
+    # (speaker_how 'voiceprint'), replacing the last run's. Returns whether it
+    # went on to its end: False when it was stopped (POST /speakers/propagate/stop),
+    # which writes nothing; a failed match returns True (its error is pushed).
     t_start = time.time()
+    stopped = False
     try:
         conf = podcast_settings()
         env = {**os.environ, "VP_WINDOW": str(conf["vpWindowS"]), "VP_STEP": str(conf["vpStepS"]),
@@ -2529,17 +2545,35 @@ def match_speakers(source):
         proc = subprocess.Popen([SPEECH_PYTHON, os.path.join(HERE, "voiceprint.py"),
                                  os.path.join(transcript_folder(source), "audio-16k.wav"), DB, source],
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env)
+        # Kept where a stop can reach it; a stop that came first ends it now.
+        with TRANSCRIBE_LOCK:
+            state = matching.get(source)
+            if state is not None:
+                state["proc"] = proc
+                if state.get("stopped"):
+                    proc.terminate()
         out_lines = []
         reader = threading.Thread(target=lambda: out_lines.extend(proc.stdout), daemon=True)
         reader.start()
         for line in proc.stderr:
             m = PROGRESS_LINE.match(line)
             if m:
-                state = {"done": int(m.group(1)), "total": int(m.group(2))}
-                matching[source] = state
-                push({"matching": source, **state})
+                done, total = int(m.group(1)), int(m.group(2))
+                with TRANSCRIBE_LOCK:
+                    state = matching.get(source)
+                    if state is not None:
+                        state["done"], state["total"] = done, total
+                push({"matching": source, "done": done, "total": total})
         reader.join()
-        if proc.wait():
+        rc = proc.wait()
+        with TRANSCRIBE_LOCK:
+            state = matching.get(source)
+            stopped = bool(state and state.get("stopped"))
+        if stopped:
+            print(f"match stopped source={source} secs={time.time() - t_start:.1f}", flush=True)
+            push({"matching": source, "stopped": True})
+            return False
+        if rc:
             raise RuntimeError(f"voiceprint.py exited {proc.returncode}")
         result = json.loads(out_lines[-1])
         if result.get("error"):
@@ -2564,6 +2598,7 @@ def match_speakers(source):
             matching.pop(source, None)
         push({"matching": source, "finished": True})
         notify("words")
+    return not stopped
 WORD_KEY = re.compile(r"[^\w']+")
 
 
@@ -4464,7 +4499,11 @@ def make_final_transcript(source):
     # (match_speakers, as Match voices did: your samples stay, the other
     # words get the speaker whose voice they match), then a new version.
     t_start = time.time()
-    match_speakers(source)
+    if not match_speakers(source):
+        # Stopped: no new version; tell the page its wait is over.
+        print(f"final transcript stopped source={source} secs={time.time() - t_start:.1f}", flush=True)
+        push({"finalTranscript": source, "stopped": True})
+        return
     try:
         db = sqlite3.connect(DB)
         with TEXT_LOCK:
@@ -5880,6 +5919,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return self.tag_words()
         if self.path == "/speakers/propagate":
             return self.start_matching()
+        if self.path == "/speakers/propagate/stop":
+            return self.stop_matching()
         if self.path == "/podcast/final":
             return self.start_final()
         if self.path == "/podcast/final-transcript":
@@ -6047,6 +6088,21 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             if proc:
                 proc.terminate()
         self.send_json(200, {"stopped": engine})
+
+    def stop_matching(self):
+        # {source}: stop voiceprint.py matching source (match_speakers); it
+        # writes nothing and a stop is not an error. 404 when nothing is
+        # matching it.
+        source = self.json_body().get("source") or ""
+        with TRANSCRIBE_LOCK:
+            state = matching.get(source)
+            if not state:
+                return self.send_json(404, {"error": f"nothing is matching {source}"})
+            state["stopped"] = True
+            proc = state.get("proc")
+            if proc:
+                proc.terminate()
+        self.send_json(200, {"stopped": True})
 
     def start_opinion(self):
         # {source, engine}: an engine hears the source (run_opinion), in the
@@ -6226,7 +6282,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             "FROM speakers s LEFT JOIN words w ON w.speaker_id = s.id AND w.source = ? AND w.kept = 1 "
             "GROUP BY s.id ORDER BY s.position, s.id", (source,)).fetchall()
         with TRANSCRIBE_LOCK:
-            busy = matching.get(source)
+            busy = matching_view(source)
         self.send_json(200, {"need": need, "matching": busy, "speakers": [
             {"id": i, "name": n, "color": c, "tagged": round(t, 1), "matched": round(m, 1), "ready": t >= need}
             for i, n, c, t, m in rows]})
@@ -6451,7 +6507,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                              "editChanged": bool(state["exists"] and not state["current"]),
                              "turns": turns,
                              "videoCurrent": bool(state["exists"] and state["current"]),
-                             "matching": matching.get(source)})
+                             "matching": matching_view(source)})
 
     def notes_route(self):
         # GET /notes?source=&n=: the source's notes, each marked placed when
