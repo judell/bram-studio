@@ -108,6 +108,16 @@
         toast.error(e.message);
       }
     }
+    // A copy of the file at url into ~/Downloads, shown in Finder (POST
+    // /exports/save, download-saves-a-copy).
+    function saveCopy(url) {
+      try {
+        const r = Actions.callApi({ url: window.STUDIO_API + '/exports/save', method: 'post', invalidates: [], body: { url } });
+        toast.success('Saved to Downloads: ' + r.name);
+      } catch (e) {
+        toast.error(e.message);
+      }
+    }
     // Delete the video with this key: a screencast's file (version or not)
     // through the Exports delete, a podcast version through its own.
     function remove(key) {
@@ -202,10 +212,13 @@
     <HStack when="{!!shown()}" verticalAlignment="center">
       <Select width="420px" data="{videos().map((v) => ({ value: v.key, label: label(v) }))}"
         initialValue="{shown() ? shown().key : undefined}" onDidChange="(v) => { pick = v; confirmDelete = null; }" />
-      <!-- An audio-only final downloads as its .mp3 (download, made by the
-           server on first request: html-export-from-metadata). -->
-      <Link when="{confirmDelete === null}" to="{shown() ? (shown().download || shown().url) + ((shown().download || shown().url).indexOf('?') &gt;= 0 ? '&amp;' : '?') + 'download=1' : ''}"
-        target="_blank">{'Download ' + kind()}</Link>
+      <!-- The server saves a copy in ~/Downloads and shows it in Finder
+           (POST /exports/save, download-saves-a-copy): Bram's app window
+           drops a link's download. An audio-only final saves as its .mp3
+           (download, made by the server on first request:
+           html-export-from-metadata). -->
+      <Button when="{confirmDelete === null}" size="sm" variant="ghost" label="{'Download ' + kind()}"
+        onClick="saveCopy(shown().download || shown().url)" />
       <Button when="{confirmDelete === null}" size="sm" variant="ghost"
         label="{shown() &amp;&amp; shown().version ? 'Delete this version' : 'Delete this ' + kind()}"
         enabled="{!progress()}" onClick="confirmDelete = shown().key" />

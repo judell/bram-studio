@@ -109,6 +109,7 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
 import overlay
+import save_copy  # download-saves-a-copy
 import studio_paths
 import voicetest
 
@@ -1688,6 +1689,18 @@ def record_studio_file(name, path, kind):
         files = studio_files()
         files[name] = {"kind": kind, "size": st.st_size, "mtime_ns": st.st_mtime_ns}
         save_studio_files(files)
+
+
+def make_missing_mp3(url, path):
+    # An audio-only final's .mp3, asked for (served, or saved by POST
+    # /exports/save) before it was made (a final made before
+    # html-export-from-metadata): made now, at path.
+    m3 = re.match(r"/exports/finals/(.+)-v(\d+)\.mp3$",
+                  urllib.parse.unquote(urllib.parse.urlparse(url).path))
+    if m3 and not os.path.isfile(path):
+        src = next((s for s in source_paths() if final_name(s) == m3.group(1)), None)
+        if src and not source_has_video(src):
+            final_mp3(src, int(m3.group(2)))
 
 
 def forget_studio_file(name):
@@ -5590,14 +5603,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
     def send_head(self):
         path = self.translate_path(self.path)
-        # An audio-only final's .mp3, asked for before it was made (a final
-        # made before html-export-from-metadata): made now, then served.
-        m3 = re.match(r"/exports/finals/(.+)-v(\d+)\.mp3$",
-                      urllib.parse.unquote(urllib.parse.urlparse(self.path).path))
-        if m3 and not os.path.isfile(path):
-            src = next((s for s in source_paths() if final_name(s) == m3.group(1)), None)
-            if src and not source_has_video(src):
-                final_mp3(src, int(m3.group(2)))
+        make_missing_mp3(self.path, path)
         m = re.match(r"bytes=(\d*)-(\d*)$", self.headers.get("Range", ""))
         if not m or not os.path.isfile(path):
             return super().send_head()
@@ -5935,6 +5941,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return self.export_takes()
         if self.path == "/exports/delete":
             return self.delete_export()
+        if self.path == "/exports/save":
+            return self.save_export()
         if self.path == "/exports/level":
             return self.level_export()
         if self.path == "/exports/note":
@@ -6953,6 +6961,21 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return None
         path = os.path.join(ROOT, "exports", name)
         return path if os.path.isfile(path) else None
+
+    def save_export(self):
+        # {url}: a copy of that export (a file the page serves from
+        # exports/) into ~/Downloads, shown in Finder: the pages' Download
+        # links, which Bram's app window drops (download-saves-a-copy).
+        body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+        url = str(body.get("url", ""))
+        make_missing_mp3(url, os.path.join(ROOT, urllib.parse.unquote(urllib.parse.urlparse(url).path).lstrip("/")))
+        src = save_copy.export_file(ROOT, url)
+        if not src:
+            return self.send_json(404, {"error": "no such export to save"})
+        dest = save_copy.save_copy(src)
+        subprocess.run(["open", "-R", dest], check=False)
+        print(f"exports: saved {src} to {dest}", flush=True)
+        self.send_json(200, {"saved": dest, "name": os.path.basename(dest)})
 
     def delete_export(self):
         # Move one listed file to media/.trash/ (like a deleted take), with a

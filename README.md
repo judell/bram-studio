@@ -112,7 +112,8 @@ podcast.
   the scene's history, so Undo takes it back.
 - **Exports:** **Make final video** (then **Remake**), at the top of the Exports tab, joins
   the scenes in list order into `media/exports/<time>-takes.mp4`. Every version is kept,
-  numbered v1, v2… and listed newest first with a player, **Download video** and **Delete**.
+  numbered v1, v2… and listed newest first with a player, **Download video** (a copy saved
+  in your Downloads folder and shown in Finder) and **Delete**.
   The tab says when the scenes have changed since the newest version (their order, their
   files, their callouts). Below, every video in `media/exports/` is listed with a note,
   including ones you edited elsewhere and saved there.

@@ -61,6 +61,16 @@
     }" />
 
   <script>
+    // A copy of the file at url into ~/Downloads, shown in Finder (POST
+    // /exports/save, download-saves-a-copy).
+    function saveCopy(url) {
+      try {
+        const r = Actions.callApi({ url: window.STUDIO_API + '/exports/save', method: 'post', invalidates: [], body: { url } });
+        toast.success('Saved to Downloads: ' + r.name);
+      } catch (e) {
+        toast.error(e.message);
+      }
+    }
     function stamp(s) {
       const t = Math.floor(s || 0);
       const h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, sec = t % 60;
@@ -304,7 +314,10 @@
            video it's timed by from the same folder. -->
       <HStack when="{!!shown()}" gap="$space-1" verticalAlignment="center">
         <Text value="Download:" />
-        <Link to="{shown() ? shown().md + '?download=1' : ''}" target="_blank">Markdown</Link>
+        <!-- Saved by the server into ~/Downloads (POST /exports/save,
+             download-saves-a-copy): Bram's app window drops a link's
+             download. -->
+        <Button size="sm" variant="ghost" label="Markdown" onClick="saveCopy(shown().md)" />
         <Text variant="secondary" value="·" />
         <Link to="{shown() ? shown().html : ''}" target="_blank">HTML</Link>
       </HStack>
