@@ -1,0 +1,14 @@
+{
+"diagram": {"id":"d-screencast","name":"Screencast","createdAt":"2026-12-11T02:21:48.926Z"},
+"waypoints": [
+{"id":"w-1796923299584-nao94p","label":"Capture the scenes I want from a source and put them in order","type":"User Need","description":"Choose a source and set a scene with the two-handled slider (nudges of 1 s and one frame); Make scene adds it as Scene N with the source's own sound, and the next scene starts where the last one ended. Rename with the pencil, drag scenes into order (README.md, Capturing scenes).","notes":"Drafted by Claude (Studio's agent), Dec 10 2026, from README.md, Main.xmlui and serve_media.py, for the journey-from-the-start tour. A starting point to rewrite.","filePath":"README.md","position":{"x":-113.05724787087651,"y":-377.0385722369015},"diagramId":"d-screencast","opensDiagramId":null},
+{"id":"w-1796923299605-ro1olg","label":"Narrate over a stretch, pause, cut, and add callouts and shapes","type":"User Need","description":"Play a scene to open its editor: annotate, cut, insert a pause, narrate over a stretch (the mic replaces the sound there, leveled and denoised), with history, Undo and Redo. Callouts and shapes are drawn live and burned in when the final video is made (README.md, Editing a scene; Callouts and shapes).","notes":"Drafted by Claude (Studio's agent), Dec 10 2026, from README.md, Main.xmlui and serve_media.py, for the journey-from-the-start tour. A starting point to rewrite.","filePath":"README.md","position":{"x":136.2715010194026,"y":-319.00577205859366},"diagramId":"d-screencast","opensDiagramId":null},
+{"id":"w-1796923299616-6pifko","label":"Join the scenes into one final video, every version kept","type":"User Need","description":"Make final video, on the Exports tab, joins the scenes in list order into media/exports/<time>-takes.mp4; versions are numbered and kept, newest first, each with a player, Download and Delete, and the tab says when the scenes have changed since the newest one (README.md, Exports).","notes":"Drafted by Claude (Studio's agent), Dec 10 2026, from README.md, Main.xmlui and serve_media.py, for the journey-from-the-start tour. A starting point to rewrite.","filePath":"README.md","position":{"x":374.50917852913307,"y":-313.1608000251505},"diagramId":"d-screencast","opensDiagramId":null},
+{"id":"w-1796977994595-cmit53","label":"Process should feel like storyboarding","type":"ADR","position":{"x":-80.1499968690444,"y":-169.5927500886076},"diagramId":"d-screencast","opensDiagramId":null}
+],
+"appearances": [],
+"edges": [
+{"id":"e-1796978396991-yfpzn1","source":"w-1796977994595-cmit53","target":"w-1796923299584-nao94p","label":"governed by","startMarker":"none","endMarker":"arrow","sourceHandle":"top","targetHandle":"bottom"}
+],
+"tours": []
+}

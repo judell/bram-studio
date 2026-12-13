@@ -1,0 +1,13 @@
+{
+"diagram": {"id":"d-1797040800003-opinions","name":"Second opinions","createdAt":"2026-12-12T02:32:08.554Z"},
+"waypoints": [
+{"id":"w-1796867363277-wfk0h0","label":"Parakeet TDT 0.6b v3 (NVIDIA, int8 for sherpa-onnx)","type":"Model","description":"","notes":"Drafted by Claude in conversation with Jon, Dec 9 2026, from serve_media.py, the script itself, docs/get-me-going.md and the decision notes. A starting point, not yet checked by a person.","filePath":"","position":{"x":320,"y":0},"diagramId":"d-1797040800003-opinions","opensDiagramId":null},
+{"id":"w-1796867363282-hh3zks","label":"Apple SpeechAnalyzer (on-device, macOS 26)","type":"Model","description":"","notes":"Drafted by Claude in conversation with Jon, Dec 9 2026, from serve_media.py, the script itself, docs/get-me-going.md and the decision notes. A starting point, not yet checked by a person.","filePath":"","position":{"x":320,"y":120},"diagramId":"d-1797040800003-opinions","opensDiagramId":null}
+],
+"appearances": [
+{"waypointId":"w-1796867363257-j4nr2m","diagramId":"d-1797040800003-opinions","position":{"x":320,"y":240}},
+{"waypointId":"w-1797040600005-correc","diagramId":"d-1797040800003-opinions","position":{"x":-320,"y":0}}
+],
+"edges": [],
+"tours": []
+}

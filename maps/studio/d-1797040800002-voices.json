@@ -1,0 +1,15 @@
+{
+"diagram": {"id":"d-1797040800002-voices","name":"Who's speaking","createdAt":"2026-12-12T02:32:08.524Z"},
+"waypoints": [
+{"id":"w-1797040600004-titant","label":"NeMo TitaNet-small (sherpa-onnx): speaker embeddings","type":"Model","description":"A speaker-embedding model: a window of audio in, a voiceprint out. Where: ~/.local/share/speech-models/nemo_en_titanet_small.onnx, on CPU. On the AIW recording, with 12 s of examples each, it put 45 of 46 held-out 1.5 s windows with the right one of two speakers, at 7 ms a window (2026-11-13).","notes":"Drafted by Claude in conversation with Jon, Dec 11 2026, from serve_media.py, voiceprint.py and the commit history, for the tour \"A word's life\". Not yet revised by Jon in the app.","filePath":"","position":{"x":320,"y":0},"diagramId":"d-1797040800002-voices","opensDiagramId":null},
+{"id":"w-1797040800010-tagged","label":"Tagged samples: stretches you said who spoke","type":"Data","description":"Where: words with speaker_how = 'tag', in studio.db. Fields: speaker_id on the words of each stretch you tagged. Read by: voiceprint.py, which averages each speaker's tagged audio into a voiceprint; a speaker needs a minimum of tagged speech (Settings, Podcast editing) to be used. Checked in the background by voiceprint.py --check, which flags runs of windows that sound like someone else.","notes":"Drafted by Claude in conversation with Jon, Dec 11 2026, from voiceprint.py and serve_media.py. Not yet revised by Jon in the app.","filePath":"voiceprint.py","position":{"x":-214.6917808219178,"y":105.08561643835617},"diagramId":"d-1797040800002-voices","opensDiagramId":null}
+],
+"appearances": [
+{"waypointId":"w-1797040700004-parad","diagramId":"d-1797040800002-voices","position":{"x":-320,"y":0}},
+{"waypointId":"w-1797040700005-attrib","diagramId":"d-1797040800002-voices","position":{"x":0,"y":240}}
+],
+"edges": [
+{"id":"e-1797040800020-tag1","source":"w-1797040800010-tagged","target":"w-1797040600003-whospk","label":"you","startMarker":"none","endMarker":"arrow","lineStyle":"solid","sourceHandle":"top-left","targetHandle":"left"}
+],
+"tours": []
+}

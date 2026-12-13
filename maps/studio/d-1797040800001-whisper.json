@@ -1,0 +1,12 @@
+{
+"diagram": {"id":"d-1797040800001-whisper","name":"whisper transcribes","createdAt":"2026-12-12T02:32:08.496Z"},
+"waypoints": [
+{"id":"w-1796867363257-j4nr2m","label":"whisper models (ggml): turbo transcribes, other large ones give opinions, small.en is the fallback","type":"Model","description":"","notes":"Drafted by Claude in conversation with Jon, Dec 9 2026, from serve_media.py, the script itself, docs/get-me-going.md and the decision notes. A starting point, not yet checked by a person.","filePath":"","position":{"x":300,"y":0},"diagramId":"d-1797040800001-whisper","opensDiagramId":null}
+],
+"appearances": [
+{"waypointId":"w-1797040700001-record","diagramId":"d-1797040800001-whisper","position":{"x":-300,"y":0}},
+{"waypointId":"w-1797040700002-heard","diagramId":"d-1797040800001-whisper","position":{"x":0,"y":180}}
+],
+"edges": [],
+"tours": []
+}
