@@ -1,0 +1,59 @@
+<!doctype html><html lang="en"><meta charset="utf-8">
+<title>Bram Studio · Final transcript</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>html,body{margin:0;padding:0;height:100%;background:Canvas;color:CanvasText}
+#loading{position:absolute;inset:1rem auto auto 1rem;font:1.2rem system-ui}</style>
+<div id="loading" role="status">Loading the Final transcript…</div>
+<div id="host"></div>
+<!-- Bram serves this repo's files, so this page is at Bram's /declare/final/, beside the
+     listen page at /declare/ and the XMLUI app at /. Bram's doorway is served only where
+     Bram serves the page; anywhere else the script isn't there and is dropped. -->
+<script src="/__shell/doorway.js" async onerror="this.remove()"></script>
+<!-- Where this checkout's Studio server is: serve_media.py records its port in
+     studio-port.json at the repo root, which Bram serves beside this page. Read
+     synchronously before the program boots, as index.html at / does, so the program has the
+     address from its first evaluation (app.declare reads window.STUDIO_API through
+     studioApi()). No file means the server has never run here: 8765. -->
+<script>
+  window.STUDIO_API = (function () {
+    try {
+      var x = new XMLHttpRequest();
+      x.open("GET", "/studio-port.json?t=" + Date.now(), false);
+      x.send();
+      if (x.status === 200) {
+        var port = JSON.parse(x.responseText).port;
+        if (port) return "http://127.0.0.1:" + port;
+      }
+    } catch (e) {}
+    return "http://127.0.0.1:8765";
+  })();
+</script>
+<!-- The engine, as ../index.html chooses it: `node declare/build.mjs` precompiles this
+     program to ../dist/final.js, whose first line names the source's sha256, and the
+     page imports that bundle only when the hash matches app.declare as served; otherwise,
+     and with ?source on the address, it boots the source through the boot bundle on
+     Declare's own Pages site. app.declare's first line says which release it is written
+     for (0.8.0). -->
+<script type="module">
+  const loading = document.getElementById("loading");
+  async function builtBundle() {
+    if (new URLSearchParams(location.search).has("source")) return null;
+    const [bundle, source] = await Promise.all([fetch("../dist/final.js"), fetch("./app.declare")]);
+    if (!bundle.ok || !source.ok) return null;
+    const first = (await bundle.text()).split("\n", 1)[0];
+    const bytes = new TextEncoder().encode(await source.text());
+    const hash = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), (b) => b.toString(16).padStart(2, "0")).join("");
+    return first === "// declare-source-sha256 " + hash ? "../dist/final.js" : null;
+  }
+  try {
+    let engine = null;
+    try { engine = await builtBundle(); } catch (e) { engine = null; }
+    const { default: boot } = await import(engine || "https://davidtemkin.github.io/declarelang/bundles/declare-boot.js");
+    await boot({ main: "./app.declare" });
+    loading.remove();
+  } catch (error) {
+    loading.textContent = "The Final transcript couldn’t start. Check your connection and reload the page.";
+    console.error(error);
+  }
+</script>
+</html>

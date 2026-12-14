@@ -780,6 +780,12 @@
       label="{(projects.value.sources || []).length > 0 &amp;&amp; (projects.value.sources || []).every((s) => s.toLowerCase().endsWith('.mp3')) ? 'Final audio' : 'Final video'}" />
     <NavLink when="{projects.value.genre === 'podcast'}" label="Final transcript"
       to="{workspacePara !== null &amp;&amp; workspacePara !== undefined ? '/final-transcript?para=' + workspacePara : '/final-transcript'}" />
+    <!-- Listen: the Declare page (declare/index.html), served by Bram beside
+         this app, plays the open podcast by its words. An absolute address
+         with target _self leaves this app's router for that page, in the
+         same window (declare-door-and-precompile). -->
+    <NavLink when="{projects.value.genre === 'podcast'}" label="Listen" target="_self"
+      to="{window.location.origin + '/declare/'}" />
     <!-- Exports, a screencast's (exports-tab-in-nav): it was reachable only
          from a link in Settings, so it read as no page at all. -->
     <NavLink when="{projects.value.genre !== 'podcast'}" label="Exports" to="/exports" />

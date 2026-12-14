@@ -1,0 +1,342 @@
+declareVersion [ "0.8.0" ]
+
+/*
+# Bram Studio on Declare — the Final transcript
+
+A version's turns by speaker, with the notes placed on their words, the
+provisional-note stepper with Accept, and Find. Read-only on the transcript;
+the one write is Accept. The server is Studio's own `serve_media.py`,
+unchanged: this program reads what `components/FinalTranscript.xmlui` reads.
+
+Its own program beside `../app.declare` (the listen page), rather than a
+second screen in it, so the two can be worked on at once; the helpers at the
+top (the server's address, the clock, the word chip) are copied from there
+and merge back once Declare's `include` resolves beside a program booted from
+another origin.
+
+How it is built:
+
+- **The records** are `DataSource`s on the App: `projects` (`GET /projects`,
+  for the open project's source), `ft` (`GET /podcast/final-transcript`:
+  the versions and the shown one's turns, each with its words' ids) and
+  `notes` (`GET /notes?source=&n=`, each note's `from`/`to` word ids, its
+  Markdown and whether it is provisional). `accept` is the one write,
+  `POST /notes/update {id, provisional: false}`, as the XMLUI page sends it.
+  An `EventStream` on `/events` refetches on the server's `{notes}` and
+  `{finalTranscript}` messages, so both pages stay current.
+- **A word's note is a lookup**: `noteFor(id)` finds the placed note whose
+  `from..to` holds the word, and the chip's tint derives from it: the orange
+  of commit 7a385fd for a provisional note, a quiet accent for an accepted
+  one, stronger for the one whose card is open.
+- **The stepper** walks `provs`, the provisional notes in order; Accept
+  posts and refetches, so the list shrinks under the cursor and the next
+  press lands on the note after the accepted one.
+- **Find** is data: `hits` are the ids of words whose text holds the needle,
+  each chip reads whether it is one, and the current hit is the one lit.
+- **Landing in view**: a turn row that holds `landWordId` scrolls itself
+  into view when that changes; the stepper and Find set it.
+
+Not in this slice, to bring over next: a word's own time inside a turn (the
+data has only the turn's `at`, so a click plays from the turn's start),
+annotate (select words, batch, the doorway prompt), Compare, Make/Remake,
+delete, the HTML and Markdown export links.
+*/
+
+// ── Helpers ─────────────────────────────────────────────────────────────────
+
+script [ host = browser ] {
+    function studioApi(): string {
+        const w = window as any
+        return typeof w.STUDIO_API == "string" && w.STUDIO_API != "" ? w.STUDIO_API : "http://127.0.0.1:8765"
+    }
+    }
+
+script {
+    function clock(s: number): string {
+        const t = Math.max(0, Math.floor(s || 0))
+        const h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), x = t % 60
+        const mm = (h > 0 && m < 10 ? "0" : "") + m, ss = (x < 10 ? "0" : "") + x
+        return (h > 0 ? h + ":" : "") + mm + ":" + ss
+    }
+    function isVideoName(name: string): boolean { return /\.(mp4|mov|m4v|webm)$/i.test(name) }
+    }
+
+
+// ── The shape of the data ───────────────────────────────────────────────────
+
+schema Project [ slug: string, name: string, sources[]: string ]
+schema Projects [ open?: string, projects[]: Project ]
+
+schema TWord [ id: number, w: string ]
+schema Turn [ speaker?: number, name: string, color: string, unsure?: boolean, at: number,
+    turn: number, part?: number, i: number, wl[]: TWord ]
+schema Version [ n: number, madeAt?: string, videoUrl?: string, turns?: number, unsure?: number ]
+schema Final [ noTranscript?: boolean, needVideo?: boolean, version?: Version, turns[]: Turn ]
+
+schema Note [ id: number, from: number, to: number, words: string, markdown: string,
+    placed: boolean, provisional: boolean ]
+schema Notes [ notes[]: Note ]
+
+
+// ── The lines ───────────────────────────────────────────────────────────────
+
+// A word. Its note, if any, is a lookup; its paint derives from that, from
+// Find, and from which note's card is open. The turn's start time comes
+// down from the row as a provided value, since a chip stands on a word.
+
+class WordChip extends Control [ height = 26, padding = [0, 3, 0, 3], cornerRadius = 4,
+    wid: number = { :id ?? -1 },
+    note: Note? = { app.noteFor(classroot.wid) },
+    noted: boolean = { classroot.note != null },
+    prov: boolean = { classroot.note?.provisional ?? false },
+    open: boolean = { classroot.note != null && classroot.note.id == app.openNoteId },
+    hit: boolean = { app.hits.includes(classroot.wid) },
+    cur: boolean = { app.hits[app.findCursor] == classroot.wid },
+    accessibilityPressed = { open },
+    fill = { app.chipFill(classroot.cur, classroot.hit, classroot.open, classroot.noted, classroot.prov, hovered) },
+    press() { app.pressWord(classroot.wid, provided("turnAt")) },
+    TextLabel [ fontSize = 16, text = :w,
+        textColor = { classroot.cur ? provided("theme").accentTextColor : provided("theme").text } ]
+    ]
+
+
+// A turn: who spoke, when, then the words flowing like prose. The speaker
+// line is a control: pressing it plays the final video from the turn. A row
+// that holds the word the stepper or Find landed on brings itself into view.
+
+class TurnRow [ width = 100%, focusScope = stop,
+    turnAt: number = { :at ?? 0 },
+    has: boolean = { app.landWordId >= 0 && (:wl ?? []).some((x) => x.id == app.landWordId) },
+    trackChanges = ["has"],
+    onChange() { if (has) this.scrollIntoView("nearest", true, 12) },
+    layout: SimpleLayout [ axis = y, spacing = 4 ],
+    head: Control [ height = 24, cornerRadius = 4, padding = [0, 4, 0, 4],
+        fill = { hovered ? provided("theme").controlHovered : null },
+        press() { app.seek(classroot.turnAt) },
+        layout: SimpleLayout [ axis = x, spacing = 8, align = center ],
+        TextLabel [ fontSize = 12, fontWeight = semibold, letterSpacing = 0.3, textTransform = uppercase,
+            textColor = { Color.from(:color ?? "") ?? provided("theme").textMuted },
+            text = { (:name ?? "") + ((:unsure ?? false) ? " (?)" : "") } ],
+        TextLabel [ fontSize = 12, numeralWidth = tabular, textColor = { provided("theme").textFaint },
+            text = { clock(:at ?? 0) } ]
+        ],
+    flow: View [ width = 100%,
+        layout: WrappingLayout [ spacing = 0, rowSpacing = 2, align = center ],
+        WordChip [ datapath = :wl[] ]
+        ]
+    ]
+
+
+// ── The app ─────────────────────────────────────────────────────────────────
+
+App [ appName = "Bram Studio · Final transcript", minWidth = 480,
+    theme = { app.systemDark ? SanFranciscoDark : SanFrancisco },
+    fill = { provided("theme").background },
+    textColor = { provided("theme").text },
+    fontFamily = { ["-apple-system", "system-ui", "Segoe UI", "Helvetica Neue", "sans-serif"] },
+
+    api: string = { studioApi() },
+
+    // ── the records
+
+    projects: DataSource [ url = { app.api + "/projects" }, autoFetch = true, schema = Projects ],
+    openSlug: string = { app.projects.value?.open ?? "" },
+    project: Project? = { (app.projects.value?.projects ?? []).find((p) => p.slug == app.openSlug) ?? null },
+    source: string = { app.project?.sources[0] ?? "" },
+    q: string = { "source=" + encodeURIComponent(app.source) + "&p=" + encodeURIComponent(app.openSlug) },
+
+    ft: DataSource [ autoFetch = true, schema = Final,
+        url = { app.source == "" ? "" : app.api + "/podcast/final-transcript?" + app.q } ],
+    version: Version? = { app.ft.value?.version ?? null },
+    n: number = { app.version?.n ?? 0 },
+    turns: Turn[] = { app.ft.value?.turns ?? [] },
+    videoUrl: string = { app.version?.videoUrl ?? "" },
+    hasPicture: boolean = { isVideoName(app.source) },
+
+    notes: DataSource [ autoFetch = true, schema = Notes,
+        url = { app.n == 0 ? "" : app.api + "/notes?source=" + encodeURIComponent(app.source) + "&n=" + app.n } ],
+    allNotes: Note[] = { app.notes.value?.notes ?? [] },
+    noteFor(id: number) -> Note? {
+        return app.allNotes.find((x) => x.placed && x.from <= id && id <= x.to) ?? null
+        },
+
+    // The server says when notes or the transcript change, from either page.
+
+    events: EventStream [ url = { app.source == "" ? "" : app.api + "/events" }, active = { app.source != "" }, retry = 2,
+        onMessage(e: StreamMessage) {
+            let m: any = null
+            try { m = JSON.parse(e.data) } catch { return }
+            if (m == null) return
+            if (m.notes == app.source) app.notes.fetch()
+            else if (m.finalTranscript == app.source || (m.final == app.source && m.finished)) app.ft.fetch()
+            }
+        ],
+
+    // ── the player: the version's final video, from a turn's start
+
+    player: Video = { app.body.side.video },
+    seek(t: number) { player.position = t; player.playing = true },
+    togglePlay() { player.playing = !player.playing },
+
+    // ── notes: the open card, and the provisional stepper
+
+    openNoteId: number = -1,
+    openNote: Note? = { app.allNotes.find((x) => x.id == app.openNoteId) ?? null },
+    landWordId: number = -1,
+    pressWord(id: number, at: number) {
+        const x = noteFor(id)
+        if (x != null) openNoteId = x.id
+        seek(at)
+        },
+    provs: Note[] = { app.allNotes.filter((x) => x.provisional && x.placed).sort((a, b) => a.from - b.from) },
+    provCursor: number = -1,
+    provAt: number = { app.provs.length == 0 ? -1 : Math.min(app.provCursor, app.provs.length - 1) },
+    provCur: Note? = { app.provAt < 0 ? null : app.provs[app.provAt] ?? null },
+    stepProv(d: number) {
+        const k = provs.length
+        if (k == 0) return
+        const i = provAt < 0 ? (d > 0 ? 0 : k - 1) : (provAt + d + k) % k
+        provCursor = i
+        const x = provs[i]
+        openNoteId = x.id
+        landWordId = x.from
+        },
+    accept: DataSource [ url = { app.api + "/notes/update" }, method = "POST",
+        body = { { id: app.openNoteId, provisional: false } },
+        onLoad() { app.notes.fetch() }
+        ],
+    acceptOpen() { if (openNote != null && openNote.provisional) accept.fetch() },
+
+    // ── find: the words whose text holds the needle, in transcript order
+
+    needle: string = "",
+    findCursor: number = 0,
+    hits: number[] = { app.findHits() },
+    findHits() -> number[] {
+        const s = needle.trim().toLowerCase()
+        if (s == "") return []
+        const out: number[] = []
+        for (const t of turns) for (const w of t.wl) if (w.w.toLowerCase().includes(s)) out.push(w.id)
+        return out
+        },
+    stepFind(d: number) {
+        const k = hits.length
+        if (k == 0) return
+        findCursor = (findCursor + d + k) % k
+        landWordId = hits[findCursor]
+        },
+    setNeedle(v: string) { needle = v; findCursor = 0; if (hits.length > 0) landWordId = hits[0] },
+
+    // A chip's paint, one decision in one place: the current find hit, then
+    // any hit, then the open note, then a note's kind, then hover.
+
+    chipFill(cur: boolean, hit: boolean, open: boolean, noted: boolean, prov: boolean, hov: boolean) -> Color? {
+        const th = provided("theme")
+        if (cur) return th.accent
+        if (hit) return Color.mix(th.surface, 0xF2B705, 0.45)
+        if (open) return Color.mix(th.surface, prov ? 0xD9480F : th.accent, 0.4)
+        if (noted) return Color.mix(th.surface, prov ? 0xD9480F : th.accent, 0.16)
+        return hov ? th.controlHovered : null
+        },
+
+    // ── the screen: a bar, then the player and the open note beside the turns
+
+    layout: SimpleLayout [ axis = y ],
+    bar: View [ width = 100%, height = 52, padding = [0, 16, 0, 16], fill = { provided("theme").surface },
+        stroke = { [null, null, Stroke(1, provided("theme").line), null] },
+        layout: SimpleLayout [ axis = x, spacing = 10, align = center ],
+        Text [ fontSize = 15, fontWeight = semibold, wrap = false, text = "Bram Studio" ],
+        Text [ fontSize = 13, wrap = false, textColor = { provided("theme").textMuted }, text = "on Declare · final transcript" ],
+        Button [ label = "Listen", onClick() { app.openURL("../") } ],
+        Spacer [ ],
+
+        // the provisional stepper
+
+        Button [ label = "‹", accessibilityLabel = "Previous provisional note", disabled = { app.provs.length == 0 },
+            onClick() { app.stepProv(-1) } ],
+        Text [ fontSize = 13, numeralWidth = tabular, wrap = false, textColor = { provided("theme").textMuted },
+            text = { app.provs.length == 0 ? "No provisional notes"
+                : app.provAt < 0 ? "Provisional: " + app.provs.length
+                : "Provisional " + (app.provAt + 1) + " of " + app.provs.length } ],
+        Button [ label = "›", accessibilityLabel = "Next provisional note", disabled = { app.provs.length == 0 },
+            onClick() { app.stepProv(1) } ],
+
+        // find
+
+        find: SearchField [ width = 200, placeholder = "Find a word",
+            value = { app.needle },
+            commit(v: string) { app.setNeedle(v) },
+            onEnter() { app.stepFind(1) }
+            ],
+        Text [ fontSize = 13, numeralWidth = tabular, wrap = false, visible = { app.needle.trim() != "" },
+            textColor = { provided("theme").textMuted },
+            text = { app.hits.length == 0 ? "none" : (app.findCursor + 1) + " of " + app.hits.length } ],
+        Button [ label = "›", accessibilityLabel = "Next match", visible = { app.hits.length > 0 },
+            onClick() { app.stepFind(1) } ],
+
+        Button [ label = { app.player.playing ? "Pause" : "Play" }, primary = true, disabled = { app.videoUrl == "" },
+            onClick() { app.togglePlay() } ],
+        Text [ fontSize = 13, numeralWidth = tabular, wrap = false, textColor = { provided("theme").textMuted },
+            text = { clock(app.player.position) + " / " + clock(app.player.duration) } ]
+        ],
+    body: View [ width = 100%, flexes = true,
+        layout: SimpleLayout [ axis = x, align = stretch ],
+        side: View [ width = 340, padding = 16, scrolls = y, fill = { provided("theme").surface },
+            stroke = { [null, Stroke(1, provided("theme").line), null, null] },
+            layout: SimpleLayout [ axis = y, spacing = 10 ],
+
+            // The final video of the shown version. An audio-only final is an
+            // .mp4 too, with no picture: no box, the sound is the point.
+
+            video: Video [ width = 100%, height = { app.hasPicture ? Math.round(this.width * 9 / 16) : 0 },
+                muted = false, fit = contain, source = { app.videoUrl } ],
+            Text [ width = 100%, fontSize = 14, fontWeight = semibold, text = { app.project?.name ?? "No project open" } ],
+            Text [ width = 100%, fontSize = 12, textColor = { provided("theme").textMuted },
+                text = { app.version == null ? app.source
+                    : "Version " + app.n + " · " + app.turns.length + " turns · " + app.allNotes.length + " notes" } ],
+            Text [ width = 100%, fontSize = 12, textColor = { provided("theme").textMuted }, visible = { app.player.failed },
+                text = "The final video didn’t load." ],
+
+            // the open note's card
+
+            card: View [ width = 100%, visible = { app.openNote != null }, padding = 12, cornerRadius = 8,
+                fill = { provided("theme").background }, stroke = { Stroke(1, provided("theme").line) },
+                layout: SimpleLayout [ axis = y, spacing = 8 ],
+                Text [ width = 100%, fontSize = 12, fontWeight = semibold, letterSpacing = 0.3, textTransform = uppercase,
+                    textColor = { (app.openNote?.provisional ?? false) ? 0xD9480F : provided("theme").textMuted },
+                    text = { (app.openNote?.provisional ?? false) ? "Provisional note" : "Note" } ],
+                Text [ width = 100%, fontSize = 13, italic = true, textColor = { provided("theme").textMuted },
+                    text = { app.openNote?.words ?? "" } ],
+                Markdown [ width = 100%, fontSize = 14, text = { app.openNote?.markdown ?? "" } ],
+                row: View [ width = 100%,
+                    layout: SimpleLayout [ axis = x, spacing = 8, align = center ],
+                    Button [ label = { app.accept.loading ? "Accepting…" : "Accept" }, primary = true,
+                        visible = { app.openNote?.provisional ?? false }, disabled = { app.accept.loading },
+                        onClick() { app.acceptOpen() } ],
+                    Text [ fontSize = 12, visible = { app.accept.failed }, textColor = { provided("theme").textMuted },
+                        text = "Not accepted: the server refused." ],
+                    Spacer [ ],
+                    Button [ label = "Close", onClick() { app.openNoteId = -1 } ]
+                    ]
+                ],
+            Text [ width = 100%, fontSize = 12, textColor = { provided("theme").textMuted },
+                text = "Click a word to play its turn; a tinted word has a note, orange while provisional. ‹ › step the provisional notes." ]
+            ],
+        pane: View [ flexes = true, scrolls = y, padding = [20, 28, 60, 28],
+            inner: View [ width = { Math.min(parent.contentBox("width"), 760) }, datapath = { app.ft.value },
+                layout: SimpleLayout [ axis = y, spacing = 22 ],
+                Text [ visible = { app.projects.failed }, textColor = { provided("theme").textMuted },
+                    text = { "Studio’s server isn’t answering at " + app.api + ". Start it (./start.sh) and reload." } ],
+                Text [ visible = { !app.projects.failed && app.projects.loaded && app.source == "" }, textColor = { provided("theme").textMuted },
+                    text = "No project is open. Open one in Studio, or on the Listen page." ],
+                Text [ visible = { app.source != "" && !app.ft.loaded && !app.ft.failed }, textColor = { provided("theme").textMuted },
+                    text = "Loading the final transcript…" ],
+                Text [ visible = { app.ft.failed }, textColor = { provided("theme").textMuted },
+                    text = { "The final transcript didn’t load (" + app.ft.failure + ")." } ],
+                Text [ visible = { app.ft.loaded && app.version == null }, textColor = { provided("theme").textMuted },
+                    text = "No final transcript yet: make one on Studio’s Final transcript page." ],
+                TurnRow [ datapath = :turns[], identityKey = :i, virtualize = true ]
+                ]
+            ]
+        ]
+    ]

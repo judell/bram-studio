@@ -28,13 +28,27 @@
     return "http://127.0.0.1:8765";
   })();
 </script>
-<!-- The engine. Declare's own Pages site serves the boot bundle; app.declare's first line
-     says which release it is written for (0.8.0), and the compiler says so if the two
-     drift apart. The program compiles in the browser on each load: no build step yet. -->
+<!-- The engine. `node declare/build.mjs` precompiles app.declare to ./dist/app.js, whose
+     first line names the source's sha256. The page imports that bundle only when the
+     hash matches app.declare as served, so a stale bundle is never run: otherwise, and
+     with ?source on the address, it boots the source through the boot bundle on
+     Declare's own Pages site, compiling in the browser. app.declare's first line says
+     which release it is written for (0.8.0). -->
 <script type="module">
   const loading = document.getElementById("loading");
+  async function builtBundle() {
+    if (new URLSearchParams(location.search).has("source")) return null;
+    const [bundle, source] = await Promise.all([fetch("./dist/app.js"), fetch("./app.declare")]);
+    if (!bundle.ok || !source.ok) return null;
+    const first = (await bundle.text()).split("\n", 1)[0];
+    const bytes = new TextEncoder().encode(await source.text());
+    const hash = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), (b) => b.toString(16).padStart(2, "0")).join("");
+    return first === "// declare-source-sha256 " + hash ? "./dist/app.js" : null;
+  }
   try {
-    const { default: boot } = await import("https://davidtemkin.github.io/declarelang/bundles/declare-boot.js");
+    let engine = null;
+    try { engine = await builtBundle(); } catch (e) { engine = null; }
+    const { default: boot } = await import(engine || "https://davidtemkin.github.io/declarelang/bundles/declare-boot.js");
     await boot({ main: "./app.declare" });
     loading.remove();
   } catch (error) {
