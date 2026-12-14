@@ -24,8 +24,8 @@
   var.cameBack="{$props.turn !== undefined &amp;&amp; $props.turn !== null &amp;&amp; $props.turn !== '' ? Number($props.turn) : null}"
   var.scrolledBack="{false}" var.landing="{null}" var.comparing="{false}" var.cmpA="{null}" var.cmpB="{null}" var.confirmDelete="{null}"
   var.findText="{''}" var.findNeedle="{''}" var.findCursor="{0}"
-  var.wordSel="{null}" var.batchMode="{false}" var.batch="{[]}" var.batchFull="{false}" var.batchSent="{null}" var.provCursor="{0}"
-  var.provRows="{[]}" var.batchFor="{null}">
+  var.wordSel="{null}" var.batchMode="{false}" var.batch="{[]}" var.batchFull="{false}" var.batchSent="{null}" var.provCursor="{-1}"
+  var.provRows="{[]}" var.provCurId="{null}" var.batchFor="{null}">
 
   <DataSource id="ft" when="{!!source}"
     url="{window.STUDIO_API + '/podcast/final-transcript?source=' + encodeURIComponent(source) + (pick !== null ? '&amp;n=' + pick : '') + (project ? '&amp;p=' + encodeURIComponent(project) : '')}" />
@@ -100,7 +100,8 @@
       }
       return wl.map((x, k) => {
         const n = byId.get(x.id) || null;
-        return { id: x.id, w: x.w, m: marks[k], noted: !!n, note: n && n.to === x.id ? n : null };
+        return { id: x.id, w: x.w, m: marks[k], noted: !!n, nid: n ? n.id : null, prov: !!(n && n.provisional),
+                 note: n && n.to === x.id ? n : null };
       });
     }
     function inRange(id, a, b) {
@@ -167,10 +168,29 @@
       out.sort((x, y) => x.note.from - y.note.from);
       return out;
     }
+    // Rebuild provRows and keep the stepper's place: on the same note if it's
+    // still provisional, else (it was accepted or deleted) just before where
+    // it was, so the next › lands on the note that followed it.
+    function refreshProvRows() {
+      const l = buildProvRows();
+      const at = provCurId === null ? -1 : l.findIndex((r) => r.note.id === provCurId);
+      if (at >= 0) provCursor = at;
+      else {
+        provCurId = null;
+        provCursor = l.length && provCursor >= 0 ? Math.min(provCursor, l.length) - 1 : -1;
+      }
+      provRows = l;
+    }
+    // The stepper's place: provCursor is the index in provRows (-1 before the
+    // first step, so the first › lands on the first note and the first ‹ on
+    // the last), provCurId the note it landed on (null when none, and the
+    // counter then shows only the total).
     function provStep(d) {
       const l = provRows;
       if (!l.length) return;
-      provCursor = ((provCursor + d) % l.length + l.length) % l.length;
+      provCursor = provCursor < 0 ? (d > 0 ? 0 : l.length - 1)
+        : ((provCursor + d) % l.length + l.length) % l.length;
+      provCurId = l[provCursor].note.id;
       const k = l[provCursor].row;
       landing = { target: k, by: 'provisional', tries: 0 };
       turnsList.scrollToIndex(k);
@@ -322,7 +342,7 @@
       <!-- Provisional notes (posted by a batch): how many, and ‹ › to land
            each one's turn at the top, as Find does. -->
       <HStack when="{provRows.length > 0}" gap="$space-1" verticalAlignment="center">
-        <Text value="{'Provisional: ' + provRows.length}" />
+        <Text value="{provCurId !== null ? 'Provisional ' + (provCursor + 1) + ' of ' + provRows.length : 'Provisional: ' + provRows.length}" />
         <Button size="xs" variant="ghost" icon="chevronleft" onClick="provStep(-1)" />
         <Button size="xs" variant="ghost" icon="chevronright" onClick="provStep(1)" />
       </HStack>
@@ -372,8 +392,8 @@
          Recordon"). Each clearing logs podcast-page: batch-cleared. -->
     <!-- The stepper's list (provRows) follows the notes and the rows; see
          buildProvRows. Two listeners: each loads on its own. -->
-    <ChangeListener listenTo="{notesDs.value}" onDidChange="() => { provRows = buildProvRows(); }" />
-    <ChangeListener listenTo="{ft.value}" onDidChange="() => { provRows = buildProvRows(); }" />
+    <ChangeListener listenTo="{notesDs.value}" onDidChange="() => { refreshProvRows(); }" />
+    <ChangeListener listenTo="{ft.value}" onDidChange="() => { refreshProvRows(); }" />
     <!-- The batch survives a reload, a remount or a project switch
          (batch-selections-survive-reload): when a source's rows arrive, its
          saved batch comes back (items whose words are gone, after a
@@ -571,8 +591,12 @@
               <Text value="{$item.w}"
                 backgroundColor="{(wordSel !== null &amp;&amp; wordSel.turn === turnI &amp;&amp; inRange($item.id, wordSel.a, wordSel.b)) || (batchMode &amp;&amp; inBatch(turnI, $item.id)) ? '$color-primary-100'
                   : ($item.m === 2 ? '$color-primary-400' : ($item.m === 1 ? '$color-primary-200'
-                  : ($item.noted ? '$color-surface-100' : 'transparent')))}" />
-              <Icon when="{!!$item.note}" name="info" size="sm" color="{$item.note &amp;&amp; $item.note.provisional ? '$color-warn-500' : '$color-primary-500'}"
+                  : (!$item.noted ? 'transparent' : !$item.prov ? '$color-surface-100'
+                  : ($item.nid === provCurId ? 'rgba(217, 72, 15, 0.42)' : 'rgba(217, 72, 15, 0.16)'))))}" />
+              <!-- Provisional notes in orange-red (#d9480f), their words tinted
+                   with it, the one the stepper landed on more strongly; the
+                   tints are translucent so they read in light and dark themes. -->
+              <Icon when="{!!$item.note}" name="info" size="sm" color="{$item.note &amp;&amp; $item.note.provisional ? '#d9480f' : '$color-primary-500'}"
                 onClick="noteDialog.open($item.note)" />
             </Items>
           </HStack>
