@@ -1,0 +1,45 @@
+<!doctype html><html lang="en"><meta charset="utf-8">
+<title>Bram Studio · Declare</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>html,body{margin:0;padding:0;height:100%;background:Canvas;color:CanvasText}
+#loading{position:absolute;inset:1rem auto auto 1rem;font:1.2rem system-ui}</style>
+<div id="loading" role="status">Loading Bram Studio…</div>
+<div id="host"></div>
+<!-- Bram serves this repo's files, so this page is at Bram's /declare/index.html, beside
+     the XMLUI app at /. Bram's doorway (the Ask button and friends) is served only where
+     Bram serves the page; anywhere else the script isn't there and is dropped. -->
+<script src="/__shell/doorway.js" async onerror="this.remove()"></script>
+<!-- Where this checkout's Studio server is: serve_media.py picks 8765 or the next free port
+     and records it in studio-port.json at the repo root, which Bram serves beside this
+     page. Read synchronously before the program boots, as index.html at / does, so the
+     program has the address from its first evaluation (app.declare reads window.STUDIO_API
+     through studioApi()). No file means the server has never run here: 8765. -->
+<script>
+  window.STUDIO_API = (function () {
+    try {
+      var x = new XMLHttpRequest();
+      x.open("GET", "/studio-port.json?t=" + Date.now(), false);
+      x.send();
+      if (x.status === 200) {
+        var port = JSON.parse(x.responseText).port;
+        if (port) return "http://127.0.0.1:" + port;
+      }
+    } catch (e) {}
+    return "http://127.0.0.1:8765";
+  })();
+</script>
+<!-- The engine. Declare's own Pages site serves the boot bundle; app.declare's first line
+     says which release it is written for (0.8.0), and the compiler says so if the two
+     drift apart. The program compiles in the browser on each load: no build step yet. -->
+<script type="module">
+  const loading = document.getElementById("loading");
+  try {
+    const { default: boot } = await import("https://davidtemkin.github.io/declarelang/bundles/declare-boot.js");
+    await boot({ main: "./app.declare" });
+    loading.remove();
+  } catch (error) {
+    loading.textContent = "Bram Studio couldn’t start. Check your connection and reload the page.";
+    console.error(error);
+  }
+</script>
+</html>

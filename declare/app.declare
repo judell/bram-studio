@@ -1,0 +1,250 @@
+declareVersion [ "0.8.0" ]
+
+/*
+# Bram Studio on Declare — the first slice
+
+Podcast playback, read-only: open a project, read its transcript, click a
+word to hear it from there, and watch the word under the playhead light up.
+The server is Studio's own `serve_media.py`, unchanged; this program reads
+the routes the XMLUI app reads. The XMLUI app at `/` keeps working beside it.
+
+How it is built:
+
+- **The records** are three `DataSource`s on the App. `projects` is
+  `GET /projects`; `words` and `speakers` are the server's SQL route,
+  `POST /query`, which answers column-keyed rows. Each re-points when the
+  open project changes (its URL names the project), and fetches on its own.
+- **The transcript on screen** is `paras`, a dataset derived from the words:
+  one record per paragraph holding its speaker and its words (the words are
+  `words`' own records, grouped, not copied).
+- **The playhead is a constraint.** `Video.position` is written back by the
+  clip about four times a second; `currentIndex` finds the word at that time
+  by binary search, and each word's highlight reads it. No timer, no
+  time-update handler.
+- **A click is a seek:** a word's `press()` assigns the clip's `position`.
+- **Where the user is** is small: the project being opened, and the clip's
+  own `playing`.
+
+Not in this slice, to bring back on demand: editing (delete, elide,
+restore), speaker tagging, readings, cuts, notes, the Final views,
+Screencast, Settings, recording.
+*/
+
+// ── Helpers ─────────────────────────────────────────────────────────────────
+
+// The page (declare/index.html) read studio-port.json before booting and set
+// window.STUDIO_API, as the XMLUI page does; the program reads it once.
+
+script [ host = browser ] {
+    function studioApi(): string {
+        const w = window as any
+        return typeof w.STUDIO_API == "string" && w.STUDIO_API != "" ? w.STUDIO_API : "http://127.0.0.1:8765"
+    }
+    }
+
+script {
+    function clock(s: number): string {
+        const t = Math.max(0, Math.floor(s || 0))
+        const h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), x = t % 60
+        const mm = (h > 0 && m < 10 ? "0" : "") + m, ss = (x < 10 ? "0" : "") + x
+        return (h > 0 ? h + ":" : "") + mm + ":" + ss
+    }
+    function isVideoName(name: string): boolean { return /\.(mp4|mov|m4v|webm)$/i.test(name) }
+    }
+
+
+// ── The shape of the data ───────────────────────────────────────────────────
+
+schema Project [ slug: string, name: string, sources[]: string ]
+schema Projects [ open?: string, projects[]: Project ]
+
+// A word as the SQL route returns it: `w` is the shown text (a correction, or
+// whisper's word), `t0`/`t1` its seconds, `s` its speaker's id.
+
+schema Word [ id: number, para: number, w: string, t0: number, t1: number, s?: number ]
+schema Speaker [ id: number, name: string, color: string ]
+
+// A paragraph on screen: the words of one `para`, with the speaker of its
+// first word. `id` is the paragraph number, so rows keep their identity.
+
+schema Para [ id: number, speaker: string, color: string, words[]: Word ]
+schema Paras [ paras[]: Para ]
+
+
+// ── The lines ───────────────────────────────────────────────────────────────
+
+// A word. Something a person presses is a Control: focus, Space and Enter
+// come with it. The paragraph is one Tab stop (`focusScope = stop`), so the
+// arrows move among its words rather than Tab walking every one.
+
+class WordChip extends Control [ height = 26, padding = [0, 3, 0, 3], cornerRadius = 4,
+    on: boolean = { :id == app.currentId },
+    accessibilityPressed = { on },
+    fill = { on ? provided("theme").accent : hovered ? provided("theme").controlHovered : null },
+    press() { app.seek(:t0) },
+    TextLabel [ fontSize = 16, text = :w,
+        textColor = { classroot.on ? provided("theme").accentTextColor : provided("theme").text } ]
+    ]
+
+
+// A paragraph: its speaker, then its words flowing like prose. While the clip
+// plays, the paragraph holding the playhead keeps itself in view.
+
+class ParaRow [ width = 100%, focusScope = stop,
+    paraId: number = { :id ?? -1 },
+    here: boolean = { classroot.paraId == app.currentPara },
+    trackChanges = ["here"],
+    onChange() { if (here && app.player.playing) this.scrollIntoView("nearest", true, 12) },
+    layout: SimpleLayout [ axis = y, spacing = 4 ],
+    Text [ fontSize = 12, fontWeight = semibold, letterSpacing = 0.3, textTransform = uppercase,
+        textColor = { Color.from(:color ?? "") ?? provided("theme").textMuted },
+        text = { :speaker ?? "" } ],
+    flow: View [ width = 100%,
+        layout: WrappingLayout [ spacing = 0, rowSpacing = 2, align = center ],
+        WordChip [ datapath = :words[] ]
+        ]
+    ]
+
+
+// ── The app ─────────────────────────────────────────────────────────────────
+
+App [ appName = "Bram Studio", minWidth = 480,
+    theme = { app.systemDark ? SanFranciscoDark : SanFrancisco },
+    fill = { provided("theme").background },
+    textColor = { provided("theme").text },
+    fontFamily = { ["-apple-system", "system-ui", "Segoe UI", "Helvetica Neue", "sans-serif"] },
+
+    api: string = { studioApi() },
+
+    // ── the records
+
+    projects: DataSource [ url = { app.api + "/projects" }, autoFetch = true, schema = Projects ],
+    openSlug: string = { app.projects.value?.open ?? "" },
+    project: Project? = { (app.projects.value?.projects ?? []).find((p) => p.slug == app.openSlug) ?? null },
+    source: string = { app.project?.sources[0] ?? "" },
+    isVideo: boolean = { isVideoName(app.source) },
+    mediaUrl: string = { app.source == "" ? "" : app.api + "/sources/" + encodeURIComponent(app.source) },
+
+    // The SQL route reads the open project's database. An empty url fetches
+    // nothing, so each waits for a project; `?p=` names it, so a change of
+    // project re-points the url and fetches again.
+
+    queryUrl: string = { app.openSlug == "" ? "" : app.api + "/query?p=" + encodeURIComponent(app.openSlug) },
+    words: DataSource [ method = "POST", autoFetch = true, schema = Word[],
+        url = { app.source == "" ? "" : app.queryUrl },
+        body = { { sql: "SELECT id, para, coalesce(shown, text) AS w, t0, t1, speaker_id AS s FROM words WHERE source = ? AND kept = 1 ORDER BY i",
+                   params: [app.source] } }
+        ],
+    speakers: DataSource [ method = "POST", autoFetch = true, schema = Speaker[],
+        url = { app.queryUrl },
+        body = { { sql: "SELECT id, name, color FROM speakers ORDER BY position, id", params: [] } }
+        ],
+    speakerOf(id: number) -> Speaker? { return (app.speakers.value ?? []).find((s) => s.id == id) ?? null },
+
+    // ── the paragraphs: the words grouped by their `para`
+
+    paras: Dataset [ schema = Paras, contents = { app.group() } ],
+    group() -> Paras {
+        const out: Para[] = []
+        let cur: Para | null = null
+        for (const w of (app.words.value ?? [])) {
+            if (cur == null || cur.id != w.para) {
+                const sp = app.speakerOf(w.s ?? -1)
+                cur = { id: w.para, speaker: sp?.name ?? "", color: sp?.color ?? "", words: [] }
+                out.push(cur)
+                }
+            cur.words.push(w)
+            }
+        return { paras: out }
+        },
+
+    // ── the playhead: the last word starting at or before the clip's position
+
+    player: Video = { app.body.side.video },
+    currentIndex: number = { app.indexAt(app.player.position) },
+    currentWord: Word? = { app.currentIndex < 0 ? null : (app.words.value ?? [])[app.currentIndex] ?? null },
+    currentId: number = { app.currentWord?.id ?? -1 },
+    currentPara: number = { app.currentWord?.para ?? -1 },
+    indexAt(t: number) -> number {
+        const ws = app.words.value ?? []
+        let lo = 0, hi = ws.length - 1, ans = -1
+        while (lo <= hi) {
+            const mid = (lo + hi) >> 1
+            if (ws[mid].t0 <= t) { ans = mid; lo = mid + 1 } else { hi = mid - 1 }
+            }
+        return ans
+        },
+    seek(t: number) { player.position = t; player.playing = true },
+    togglePlay() { player.playing = !player.playing },
+
+    // ── opening another project. The server starts over on it, so the page
+    //    asks for the project list again until it names the new one.
+
+    target: string = "",
+    awaiting: boolean = false,
+    opening: DataSource [ url = { app.api + "/projects/open" }, method = "POST",
+        body = { { slug: app.target } },
+        onLoad() { app.awaiting = true }
+        ],
+    watch: Time [ tick = 1500, running = { app.awaiting }, onTick() { app.projects.fetch() } ],
+    trackChanges = ["openSlug"],
+    onChange() { if (openSlug == target) awaiting = false },
+    open(slug: string) { if (slug == openSlug) return; target = slug; opening.fetch() },
+    projectMenu: Menu [
+        items = { (app.projects.value?.projects ?? []).map((p) => ({ id: p.slug, label: p.name, checked: p.slug == app.openSlug })) },
+        picked(id: string) { app.open(id) }
+        ],
+
+    // ── the screen: a bar, then the player beside the transcript
+
+    layout: SimpleLayout [ axis = y ],
+    bar: View [ width = 100%, height = 52, padding = [0, 16, 0, 16], fill = { provided("theme").surface },
+        stroke = { [null, null, Stroke(1, provided("theme").line), null] },
+        layout: SimpleLayout [ axis = x, spacing = 12, align = center ],
+        Text [ fontSize = 15, fontWeight = semibold, wrap = false, text = "Bram Studio" ],
+        Text [ fontSize = 13, wrap = false, textColor = { provided("theme").textMuted }, text = "on Declare · podcast playback" ],
+        Spacer [ ],
+        Button [ label = { app.awaiting ? "Opening…" : (app.project?.name ?? "Open a project") }, menu = { app.projectMenu } ],
+        Button [ label = { app.player.playing ? "Pause" : "Play" }, primary = true, disabled = { app.mediaUrl == "" },
+            onClick() { app.togglePlay() }
+            ],
+        Text [ fontSize = 13, numeralWidth = tabular, wrap = false, textColor = { provided("theme").textMuted },
+            text = { clock(app.player.position) + " / " + clock(app.player.duration) } ]
+        ],
+    body: View [ width = 100%, flexes = true,
+        layout: SimpleLayout [ axis = x, align = stretch ],
+        side: View [ width = { app.isVideo ? 420 : 260 }, padding = 16, fill = { provided("theme").surface },
+            stroke = { [null, Stroke(1, provided("theme").line), null, null] },
+            layout: SimpleLayout [ axis = y, spacing = 10 ],
+
+            // One clip for both kinds: a browser's video element plays an .mp3
+            // too, drawing nothing, so an audio source gets no picture box.
+            // `Video` mutes by default; sound is the point here.
+
+            video: Video [ width = 100%, height = { app.isVideo ? Math.round(this.width * 9 / 16) : 0 },
+                muted = false, fit = contain, source = { app.mediaUrl } ],
+            Text [ width = 100%, fontSize = 14, fontWeight = semibold, text = { app.project?.name ?? "No project open" } ],
+            Text [ width = 100%, fontSize = 12, textColor = { provided("theme").textMuted }, text = { app.source } ],
+            Text [ width = 100%, fontSize = 12, textColor = { provided("theme").textMuted }, visible = { app.words.loaded },
+                text = { (app.words.value ?? []).length + " words in " + (app.paras.value?.paras ?? []).length + " paragraphs" } ],
+            Text [ width = 100%, fontSize = 12, textColor = { provided("theme").textMuted }, visible = { app.player.failed },
+                text = "The recording didn’t load." ],
+            Text [ width = 100%, fontSize = 12, textColor = { provided("theme").textMuted },
+                text = "Click a word to hear it from there. The word under the playhead is lit." ]
+            ],
+        pane: View [ flexes = true, scrolls = y, padding = [20, 28, 60, 28],
+            inner: View [ width = { Math.min(parent.contentBox("width"), 760) }, datapath = { app.paras.value },
+                layout: SimpleLayout [ axis = y, spacing = 20 ],
+                Text [ visible = { app.projects.failed }, textColor = { provided("theme").textMuted },
+                    text = { "Studio’s server isn’t answering at " + app.api + ". Start it (./start.sh) and reload." } ],
+                Text [ visible = { !app.projects.failed && app.source == "" && app.projects.loaded }, textColor = { provided("theme").textMuted },
+                    text = "No project is open. Choose one from the button above." ],
+                Text [ visible = { app.source != "" && !app.words.loaded && !app.words.failed }, textColor = { provided("theme").textMuted },
+                    text = "Loading the transcript…" ],
+                Text [ visible = { app.words.failed }, textColor = { provided("theme").textMuted },
+                    text = { "The transcript didn’t load (" + app.words.failure + "). A project with no transcript yet has no words to show." } ],
+                ParaRow [ datapath = :paras[], virtualize = true ]
+                ]
+            ]
+        ]
+    ]
