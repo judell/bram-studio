@@ -20,12 +20,16 @@ Both pages import a precompiled bundle (`declare/dist/`, built by
 `node declare/build.mjs`) whose first line names the sha256 of every source
 file the build read; a page checks that against the sources it fetches and
 imports the bundle only on a match. No compile per visit, no network. The
-bundles in git are built from the fork `~/declarelang` at **`3d8cf5b8`**
-(main there, not yet pushed): `33d220f0`'s first-fill fix plus "a layout
-gives a value back only to its own child", the fix for a landed row's chips
-drawn on top of one another after a long jump (`declare-pin-3d8cf5b8`,
-2026-12-14). A rebuild needs the fork at that commit; the checked-in Final
-suite fails on the pin before it (every built row's chips must have
+bundles in git are built from the fork `~/declarelang` at **`af28d809`**
+(main there, not yet pushed): `33d220f0`'s first-fill fix, `3d8cf5b8`'s "a
+layout gives a value back only to its own child", the fix for a landed row's
+chips drawn on top of one another after a long jump (`declare-pin-3d8cf5b8`,
+2026-12-14), and `43441ff3`'s "a row's plans are keyed by each view's slot,
+not its template", the fix for sibling views made from one template in a
+replicated row all showing the first one's value, met by Studio in a row of
+buttons (`declare-pin-af28d809`, 2026-12-15; `af28d809` is its derived
+artifacts). A rebuild needs the fork at that commit; the checked-in Final
+suite fails on the pin before `3d8cf5b8` (every built row's chips must have
 distinct frames, `8dd3ccb`).
 
 ## Measurements
@@ -86,7 +90,8 @@ almost unusable by comparison, and 702 → 407 ms on arrival doesn't tell that
 story"): each interaction measured in the XMLUI page, in Declare with every
 chip live, and in Declare virtualized, all on the Volts project (160 turns,
 15,900 words, 69 notes) and the fork at `33d220f0` (Studio has since moved
-to `3d8cf5b8`, whose fix changes where chips land, not what they cost).
+to `3d8cf5b8`, whose fix changes where chips land, not what they cost, and
+then to `af28d809`, whose fix keys row plans by slot).
 
 How. Declare: `declare/final/tests/interactions.mjs` under `declare-verify
 --assert` with the page's fixtures, each action in its own `drive.profile`,
