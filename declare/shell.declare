@@ -24,13 +24,45 @@ What is here, in order:
 
 Links: a tab whose page is still XMLUI links to its route at `/` (Bram serves
 the app at `/raw`, `/final-video`, `/manage`); **Final transcript** and
-**Listen** link to the Declare pages. Every link is a root-relative path, never
+**Listen** link to the Declare pages (the Listen tab itself is gone; its page
+stays reachable by address). Every link is a root-relative path, never
 an address built from the page's origin: inside Bram's pane the origin is
 `bramapp://localhost`, and Declare follows only http, https, mailto and
 relative references (runtime `allowedRef`), so an origin-built tab was a dead
 click there (2026-12-14, "tabs are not switching"). A relative path resolves
 on both origins. **New project** links to `/`, where its dialog lives: the
 dialog stays XMLUI for now.
+
+Drawn to the XMLUI header's measurements, so a Declare page and an XMLUI page
+share one header (declare-shell-as-xmlui-header, 2026-12-14). Measured on the
+rendered Workspace at 1280 wide, in both tones, with headless Chrome reading
+computed styles (XMLUI's `Inter` is not loaded as a web font, so both apps
+render the system face). Sizes, the same in both tones: the header is 56 high
+with no border, 32 of padding on the left and 16 on the right, items 16 apart;
+the title is an H3 at 18 px semibold; the picker is a Select up to 480 wide
+(a long name with its genre on one line) and 40 high, a 1 px border, radius
+4, 16 px text, a 19 px chevron at the right; Ask assistant and New project
+are outlined `xs` buttons 22.5 high, 14 px medium, a 1 px border, radius 4,
+padding 1.75 and 3.5, 16 apart (Jon, 2026-12-14: "critically narrow the
+buttons … to match that of the setting"); the tone switch is a 36 × 20 pill
+(1 px border, 3 of padding, radius 12) whose 12 px white thumb carries a 12
+px sun or moon and sits 4 in from the left, or 19 for dark; the cog is a
+ghost button 47 × 33 holding Lucide's
+`settings` glyph at 16.8 px, stroke 2 on its 24 grid; the nav is 42 high with
+no border, its links 16 px regular with padding 8 and 16, the current one in
+the link blue with a 2 px bar of it along the bottom inset 1.6 on each side,
+the first link at the window's edge. Colours, light then dark: the page
+#F8FAFB / #17232B; the header and the nav white / #1C2B35; the title #216DC7 /
+white; the picker's text #17232B / #F8FAFB on a #C7D6E1 / #30495A border; the
+buttons' labels #071628 / #CFE1F7 on #1A579F / #3F89E0; the cog and the nav's
+links #17232B / #F8FAFB, the current link #216DC7 in both; the switch's track
+#C7D6E1 / #216DC7 under a #ACC3D3 border, its glyph black / #10181E. The tone
+itself is XMLUI's (`shellTone`): the App there keeps it in localStorage, and
+both apps here read it at boot and follow the system until a choice is
+stored. Differences left: a Declare Button's label is semibold where XMLUI's
+is medium, the chevron is the library's, and the picker's label is centred
+with the chevron beside it where XMLUI's Select keeps the label at the left
+and the chevron at the right edge.
 */
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
@@ -72,6 +104,46 @@ script [ host = browser ] {
     }
     function shellSayOutcome(): string { return String((window as any).__shellSayOutcome ?? "") }
     function shellSayReason(): string { return String((window as any).__shellSayReason ?? "") }
+
+    // The tone XMLUI's App keeps (Main.xmlui, persistTheme): localStorage
+    // "appTone" holds "light" or "dark" as a JSON string, written whenever its
+    // ToneSwitch is pressed and on each visit. The Declare pages are served by
+    // Bram at the same origin as the XMLUI app, in a browser and in Bram's
+    // pane alike, so the one key reaches both. Empty when nothing is stored
+    // (a first visit, or a check harness): then the app follows the system,
+    // as XMLUI does with autoDetectTone.
+    function shellTone(): string {
+        try {
+            const v = JSON.parse(window.localStorage.getItem("appTone") ?? "null")
+            return v == "dark" || v == "light" ? v : ""
+        } catch (e) { return "" }
+    }
+    function shellSetTone(t: string): void {
+        try { window.localStorage.setItem("appTone", JSON.stringify(t)) } catch (e) { }
+    }
+
+    // XMLUI's glyphs, as the SVGs it renders (Lucide's, in
+    // xmlui/src/components/Icon/svg/l-settings.svg, l-sun.svg and l-moon.svg:
+    // the 24-unit grid, stroke 2, round caps and joins; the frame below is each
+    // file's opening tag, the body its elements). An Image shows one from a
+    // data URL, so nothing is fetched: the same bytes inside Bram's pane, in a
+    // browser and in a check harness. The file's `currentColor` stroke
+    // rasterizes black, and `tint` paints that alpha in the ink. The frame
+    // states a 96 px natural size (a size-less SVG has none, and an Image
+    // adopts the natural size); `fit = both` scales that to the box.
+    function shellSvg(body: string): string {
+        const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + body + "</svg>"
+        return "data:image/svg+xml;utf8," + encodeURIComponent(svg)
+    }
+    function shellCogSvg(): string {
+        return shellSvg('<path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/><circle cx="12" cy="12" r="3"/>')
+    }
+    function shellSunSvg(): string {
+        return shellSvg('<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>')
+    }
+    function shellMoonSvg(): string {
+        return shellSvg('<path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"/>')
+    }
     }
 
 // ── The shape of the data ───────────────────────────────────────────────────
@@ -90,45 +162,61 @@ schema ShellProjects [ open?: string, projects[]: ShellProject ]
 // XMLUI NavLink is; the current page's tab is in the accent, with the accent
 // rule under it, as XMLUI marks the active link.
 
-class ShellTab [ height = 40, padding = [0, 10, 0, 10],
+class ShellTab [ height = 42, padding = [8, 16, 8, 16],
     label: string = "",
     href: string = "",
     here: boolean = false,
+    textInk: Color = { provided("theme").text },
+    hereInk: Color = { provided("theme").accent },
     link = { href },
     accessibilityLabel = { label },
-    fill = { hovered ? provided("theme").controlHovered : null },
     cornerRadius = 4,
-    TextLabel [ fontSize = 14, fontWeight = { classroot.here ? "semibold" : "medium" }, wrap = false,
-        textColor = { classroot.here ? provided("theme").accent : provided("theme").text },
+    TextLabel [ fontSize = 16, wrap = false,
+        textColor = { classroot.here ? classroot.hereInk : classroot.textInk },
         text = { classroot.label } ],
-    rule: View [ ignoreLayout = true, x = 10, y = { parent.height - 2 }, width = { parent.width - 20 }, height = 2,
-        visible = { classroot.here }, fill = { provided("theme").accent } ]
+    rule: View [ ignoreLayout = true, x = 1.6, y = { parent.height - 2 }, width = { parent.width - 3.2 }, height = 2,
+        cornerRadius = 4, visible = { classroot.here }, fill = { classroot.hereInk } ]
     ]
 
 
-// The settings cog, drawn: eight teeth around a ring, on the library's
-// 16-unit grid.
+// The settings cog: the very SVG XMLUI's `cog` icon renders, Lucide's
+// `settings` glyph (shellCogSvg), shown as an Image tinted with the icon's
+// ink. Not redrawn by hand (Jon, 2026-12-14: "we should not be redrawing the
+// icon. It's just an SVG").
 
 class ShellCog extends Icon [
-    draw(d: DrawContext) {
-        d.scale(unit, unit)
-        d.strokeStyle = ink
-        d.lineWidth = weight / unit
-        d.lineCap = "round"
-        d.beginPath()
-        d.arc(8, 8, 2.6, 0, 6.3)
-        d.stroke()
-        d.beginPath()
-        d.arc(8, 8, 5, 0, 6.3)
-        d.stroke()
-        d.beginPath()
-        for (let i = 0; i < 8; i = i + 1) {
-            const a = i * Math.PI / 4
-            d.moveTo(8 + 5 * Math.cos(a), 8 + 5 * Math.sin(a))
-            d.lineTo(8 + 7 * Math.cos(a), 8 + 7 * Math.sin(a))
-        }
-        d.stroke()
-        }
+    draw(d: DrawContext) { },
+    Image [ width = { parent.width }, height = { parent.height }, fit = both,
+        source = { shellCogSvg() }, tint = { classroot.ink } ]
+    ]
+
+
+// Light or dark: XMLUI's ToneSwitch as it renders in the header at a 12 px
+// font (Main.xmlui wraps it in a Theme of that size, to the cog's scale): a
+// 36 × 20 pill (1 px border, 3 of padding) whose 12 px white thumb carries
+// Lucide's sun or moon (the SVGs XMLUI shows, shellSunSvg and shellMoonSvg)
+// and sits 15 to the right for dark. Two states, as XMLUI's: a press delivers
+// the flipped value through `commit`, which the shell overrides to store the
+// choice where XMLUI's App keeps it and to switch this page at once.
+
+class ShellToneSwitch extends Control [
+    width = 36, height = 20, cornerRadius = 10,
+    dark: boolean = false,
+    fill = { classroot.dark ? 0x216DC7 : 0xC7D6E1 },
+    stroke = { Stroke(1, 0xACC3D3) },
+    accessibilityRole = switch,
+    accessibilityLabel = "Dark mode",
+    accessibilityChecked = { dark },
+    tooltipLabel = { dark ? "Switch to light" : "Switch to dark" },
+    commit(v: boolean) { dark = v },
+    press() { commit(!dark) },
+    thumb: View [ width = 12, height = 12, cornerRadius = 6, fill = 0xFFFFFF, y = center,
+        x = { classroot.dark ? 19 : 4 },
+        shadow = { Shadow(0, 2, 4, Color.from("rgba(0, 0, 0, 0.1)")) },
+        Image [ width = 12, height = 12, fit = both,
+            source = { classroot.dark ? shellMoonSvg() : shellSunSvg() },
+            tint = { classroot.dark ? 0x10181E : 0x000000 } ]
+        ]
     ]
 
 
@@ -137,6 +225,20 @@ class ShellCog extends Icon [
 class Shell [ width = 100%,
     page: string = "",
     api: string = { shellApi() },
+
+    // ── XMLUI's colours in each tone (the header comment says where each was
+    //    read). The tone is the app's (`app.dark`, from the stored choice or
+    //    the system), the same fact the app's theme is chosen by.
+
+    dark: boolean = { app.dark },
+    cHeader: Color = { classroot.dark ? 0x1C2B35 : 0xFFFFFF },
+    cNav: Color = { classroot.cHeader },
+    cTitle: Color = { classroot.dark ? 0xFFFFFF : 0x216DC7 },
+    cText: Color = { classroot.dark ? 0xF8FAFB : 0x17232B },
+    cLabel: Color = { classroot.dark ? 0xCFE1F7 : 0x071628 },
+    cLink: Color = 0x216DC7,
+    cButtonLine: Color = { classroot.dark ? 0x3F89E0 : 0x1A579F },
+    cPickerLine: Color = { classroot.dark ? 0x30495A : 0xC7D6E1 },
 
     // ── the records: the project list, fetched once; everything derives.
 
@@ -197,59 +299,80 @@ class Shell [ width = 100%,
     //    project, Settings; then the project's pages as a row of tabs.
 
     layout: SimpleLayout [ axis = y ],
-    header: View [ width = 100%, height = 56, padding = [0, 16, 0, 16], accessibilityRole = banner,
-        fill = { provided("theme").surface },
-        stroke = { [null, null, Stroke(1, provided("theme").line), null] },
-        layout: SimpleLayout [ axis = x, spacing = 10, align = center ],
-        title: Text [ fontSize = 20, fontWeight = semibold, wrap = false, text = "Bram Studio",
-            link = "/", textColor = { provided("theme").text } ],
+    // 56 high as XMLUI's, plus the one pixel its nav sits below it (the tabs
+    // start at y = 57 there), so the two tab rows land on the same line.
+    header: View [ width = 100%, height = 57, padding = [0, 16, 1, 32], accessibilityRole = banner,
+        fill = { classroot.cHeader },
+        layout: SimpleLayout [ axis = x, spacing = 16, align = center ],
+        title: Text [ fontSize = 18, fontWeight = semibold, wrap = false, text = "Bram Studio",
+            link = "/", underline = true, textColor = { classroot.cTitle } ],
 
         // The open project, as a picker on every page, each labelled with its
         // genre: choosing one opens it. Beside Bram's agent pane the header is
-        // narrow, so the picker gives way: up to 260, down to 120.
+        // narrow, so the picker gives way: up to 480 (a long name with its
+        // genre on one line), down to 120, taking the slack six to the
+        // Spacer's one as the XMLUI Select's `6*` does. 40 high and bordered,
+        // as XMLUI's Select renders in the header on one line.
 
-        picker: Button [ height = 32, flexes = true, minWidth = 120, maxWidth = 260,
+        picker: Button [ height = 40, flexes = 6, minWidth = 120, maxWidth = 480, padH = 8, iconSize = 19,
+            fontSize = 16, cornerRadius = 4, ink = { classroot.cText }, fill = { classroot.cHeader },
+            stroke = { Stroke(1, classroot.cPickerLine) },
             visible = { classroot.projects.loaded }, disabled = { classroot.awaiting },
             accessibilityLabel = "Open project",
             label = { classroot.pickerLabel }, menu = { classroot.projectMenu } ],
         busy: ProgressBar [ width = 72, indeterminate = true, visible = { classroot.awaiting },
             accessibilityLabel = "Opening the project" ],
         Spacer [ ],
-        askBtn: Button [ height = 32, label = "Ask assistant", disabled = { classroot.asking },
+        askBtn: Button [ height = 22.5, padH = 3.5, fontSize = 14, cornerRadius = 4, label = "Ask assistant",
+            ink = { classroot.cLabel }, fill = { classroot.cHeader }, stroke = { Stroke(1, classroot.cButtonLine) },
+            disabled = { classroot.asking },
             onClick() { classroot.ask() }
             ],
-        newBtn: Button [ height = 32, label = "New project", disabled = { classroot.awaiting },
+        newBtn: Button [ height = 22.5, padH = 3.5, fontSize = 14, cornerRadius = 4, label = "New project",
+            ink = { classroot.cLabel }, fill = { classroot.cHeader }, stroke = { Stroke(1, classroot.cButtonLine) },
+            disabled = { classroot.awaiting },
             onClick() { app.openURL("/") }
             ],
-        settings: Button [ height = 32, padH = 7, iconLeft = "ShellCog", accessibilityLabel = "Settings",
-            tooltipLabel = "Settings",
+        // Light or dark, stored where XMLUI's App reads it (shellTone) and worn
+        // by this page at once through app.tone.
+        tone: ShellToneSwitch [ dark = { app.dark },
+            commit(v: boolean) { const t = v ? "dark" : "light"; shellSetTone(t); app.tone = t }
+            ],
+        settings: Button [ width = 47, height = 33, padH = 0, cornerRadius = 4, iconLeft = "ShellCog", iconSize = 17,
+            ink = { classroot.cText }, fill = { classroot.cHeader }, stroke = null,
+            accessibilityLabel = "Settings", tooltipLabel = "Settings",
             onClick() { app.openURL("/settings") }
             ]
         ],
 
     // A project's steps, as a row under the header. A podcast: the Workspace,
     // the raw transcript, what the edit makes (the final video and the final
-    // transcript), Listen, and Manage. A screencast: the Workspace, Exports,
-    // Manage. Shown once the list has loaded and a project is open, as the
-    // XMLUI NavPanel is.
+    // transcript), and Manage. A screencast: the Workspace, Exports, Manage.
+    // Shown once the list has loaded and a project is open, as the XMLUI
+    // NavPanel is. The Listen tab went on 2026-12-14 ("we can get rid of that
+    // listen tab"); the listen page stays at /declare/ by address, and
+    // `page = "listen"` lights no tab.
 
-    nav: View [ width = 100%, height = 40, padding = [0, 10, 0, 10], accessibilityRole = navigation,
+    nav: View [ width = 100%, height = 42, accessibilityRole = navigation,
         accessibilityLabel = "Pages",
         visible = { classroot.projects.loaded && classroot.openSlug != "" },
-        fill = { provided("theme").surface },
-        stroke = { [null, null, Stroke(1, provided("theme").line), null] },
-        layout: SimpleLayout [ axis = x, spacing = 2, align = center ],
-        ShellTab [ label = "Workspace", href = "/", here = { classroot.page == "workspace" } ],
+        fill = { classroot.cNav },
+        layout: SimpleLayout [ axis = x, spacing = 0, align = center ],
+        ShellTab [ label = "Workspace", href = "/", here = { classroot.page == "workspace" },
+            textInk = { classroot.cText }, hereInk = { classroot.cLink } ],
         ShellTab [ label = "Raw transcript", visible = { classroot.podcast },
-            href = "/raw", here = { classroot.page == "raw" } ],
+            href = "/raw", here = { classroot.page == "raw" },
+            textInk = { classroot.cText }, hereInk = { classroot.cLink } ],
         ShellTab [ label = { classroot.allAudio ? "Final audio" : "Final video" }, visible = { classroot.podcast },
-            href = "/final-video", here = { classroot.page == "final-video" } ],
+            href = "/final-video", here = { classroot.page == "final-video" },
+            textInk = { classroot.cText }, hereInk = { classroot.cLink } ],
         ShellTab [ label = "Final transcript", visible = { classroot.podcast },
-            href = "/declare/final/", here = { classroot.page == "final" } ],
-        ShellTab [ label = "Listen", visible = { classroot.podcast },
-            href = "/declare/", here = { classroot.page == "listen" } ],
+            href = "/declare/final/", here = { classroot.page == "final" },
+            textInk = { classroot.cText }, hereInk = { classroot.cLink } ],
         ShellTab [ label = "Exports", visible = { !classroot.podcast },
-            href = "/exports", here = { classroot.page == "exports" } ],
-        ShellTab [ label = "Manage", href = "/manage", here = { classroot.page == "manage" } ]
+            href = "/exports", here = { classroot.page == "exports" },
+            textInk = { classroot.cText }, hereInk = { classroot.cLink } ],
+        ShellTab [ label = "Manage", href = "/manage", here = { classroot.page == "manage" },
+            textInk = { classroot.cText }, hereInk = { classroot.cLink } ]
         ]
     ]

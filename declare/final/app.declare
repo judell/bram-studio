@@ -645,7 +645,12 @@ class CmpCard extends Card [ flexes = true, padding = 8,
 // ── The app ─────────────────────────────────────────────────────────────────
 
 App [ appName = "Bram Studio · Final transcript", minWidth = 480,
-    theme = { app.systemDark ? SanFranciscoDark : SanFrancisco },
+    // Light or dark as the XMLUI app keeps it (../shell.declare, shellTone:
+    // localStorage "appTone", which its ToneSwitch and the shell's write); the
+    // system's scheme until a choice is stored.
+    tone: string = { shellTone() },
+    dark: boolean = { app.tone == "dark" || (app.tone == "" && app.systemDark) },
+    theme = { app.dark ? SanFranciscoDark : SanFrancisco },
     fill = { provided("theme").background },
     textColor = { provided("theme").text },
     fontFamily = { ["-apple-system", "system-ui", "Segoe UI", "Helvetica Neue", "sans-serif"] },
