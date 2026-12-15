@@ -1,0 +1,8 @@
+{
+  "need": 30,
+  "matching": null,
+  "speakers": [
+    {"id": 1, "name": "David Roberts", "color": "#E5484D", "tagged": 0.8, "matched": 120.5, "ready": false},
+    {"id": 2, "name": "Jesse Jenkins", "color": "#2F7CF6", "tagged": 7.7, "matched": 0, "ready": false}
+  ]
+}

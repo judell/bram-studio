@@ -44,7 +44,8 @@ export default async ({ drive, expect, page }) => {
   await expect.attr('app.shell.nav."Final transcript"', "here", false);
   await expect.hidden('app.shell.nav.Workspace.rule');
   await expect.attr('app.shell.nav.Workspace', "height", 42);
-  expect(await page.getByRole("link", { name: "Raw transcript" }).getAttribute("href")).toMatch(/\/raw$/);
+  // The Raw transcript rides the Declare Workspace program under the same setting (unset means Declare).
+  expect(await page.getByRole("link", { name: "Raw transcript" }).getAttribute("href")).toMatch(/\/declare\/workspace\/\?view=raw$/);
   expect(await page.getByRole("link", { name: "Final audio" }).getAttribute("href")).toMatch(/\/final-video$/);
   expect(await page.getByRole("link", { name: "Final transcript" }).getAttribute("href")).toMatch(/\/declare\/final\/$/);
   expect(await page.getByRole("link", { name: "Manage" }).getAttribute("href")).toMatch(/\/manage$/);

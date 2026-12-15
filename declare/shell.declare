@@ -371,7 +371,10 @@ class Shell [ width = 100%,
             here = { classroot.page == "workspace" },
             textInk = { classroot.cText }, hereInk = { classroot.cLink } ],
         ShellTab [ label = "Raw transcript", visible = { classroot.podcast },
-            href = { "/raw" + classroot.paraSuffix }, here = { classroot.page == "raw" },
+            href = { classroot.useDeclareWorkspace
+                ? "/declare/workspace/?view=raw" + (classroot.para >= 0 ? "&para=" + classroot.para : "")
+                : "/raw" + classroot.paraSuffix },
+            here = { classroot.page == "raw" },
             textInk = { classroot.cText }, hereInk = { classroot.cLink } ],
         ShellTab [ label = { classroot.allAudio ? "Final audio" : "Final video" }, visible = { classroot.podcast },
             href = { "/final-video" + classroot.paraSuffix }, here = { classroot.page == "final-video" },

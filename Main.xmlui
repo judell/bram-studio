@@ -796,7 +796,18 @@
           navigate('/' + para);
         }
       " />
-    <NavLink when="{projects.value.genre === 'podcast'}" label="Raw transcript" to="/raw" />
+    <!-- The Raw transcript rides the Declare Workspace program (?view=raw) under
+         the same setting (declare-workspace-samples-and-raw); /raw stays the
+         XMLUI fallback. -->
+    <NavLink when="{projects.value.genre === 'podcast'}" label="Raw transcript"
+      onClick="
+        const para = (workspacePara !== null &amp;&amp; workspacePara !== undefined ? workspacePara : null);
+        if (studioSettings.value?.workspace !== 'xmlui') {
+          window.location.assign('/declare/workspace/?view=raw' + (para !== null ? '&amp;para=' + para : ''));
+        } else {
+          navigate('/raw' + (para !== null ? '?para=' + para : ''));
+        }
+      " />
     <!-- Final video for a podcast, Exports for a screencast, whose Exports
          page carries the Final video controls
          (tabs-by-genre-exports-final-video). -->

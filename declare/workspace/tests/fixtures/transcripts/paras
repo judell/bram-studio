@@ -2,6 +2,18 @@
   {
     "para": 0,
     "text": "Hello everyone welcome to the solar power show today.",
+    "wl": [
+      {"id": 1, "w": "Hello", "s": null, "h": null, "u": 0, "c": null},
+      {"id": 2, "w": "everyone", "s": null, "h": null, "u": 0, "c": null},
+      {"id": 3, "w": "welcome", "s": null, "h": null, "u": 0, "c": null},
+      {"id": 4, "w": "to", "s": null, "h": null, "u": 0, "c": null},
+      {"id": 5, "w": "the", "s": null, "h": null, "u": 0, "c": null},
+      {"id": 6, "w": "solar", "s": 1, "h": "tag", "u": 0, "c": "#E5484D"},
+      {"id": 7, "w": "power", "s": 1, "h": "tag", "u": 0, "c": "#E5484D"},
+      {"id": 8, "w": "show", "s": 1, "h": "voiceprint", "u": 0, "c": "#E5484D"},
+      {"id": 9, "w": "today.", "s": null, "h": null, "u": 0, "c": null}
+    ],
+    "speakers": [{"id": 1, "name": "David Roberts", "color": "#E5484D"}, {"id": 2, "name": "Jesse Jenkins", "color": "#2F7CF6"}],
     "kept": 9,
     "cut": 3,
     "ticsCut": 1,
@@ -56,7 +68,9 @@
       }
     ]
   },
-  {"para":1,"text":"Grid scale batteries are changing how utilities balance evening demand across every region.","kept":13,"cut":0,"ticsCut":0,"ticsKept":0,"v":"v000000002","av":"av00000002","key":"1-v000000002-0","readings":[]},
+  {"para":1,"text":"Grid scale batteries are changing how utilities balance evening demand across every region.","kept":13,"cut":0,"ticsCut":0,"ticsKept":0,"v":"v000000002","av":"av00000002","key":"1-v000000002-0","readings":[],
+   "wl":[{"id":11,"w":"Grid"},{"id":12,"w":"scale"},{"id":13,"w":"batteries"},{"id":14,"w":"are"},{"id":15,"w":"changing"},{"id":16,"w":"how"},{"id":17,"w":"utilities"},{"id":18,"w":"balance"},{"id":19,"w":"evening"},{"id":20,"w":"demand"},{"id":21,"w":"across"},{"id":22,"w":"every"},{"id":23,"w":"region."}],
+   "speakers":[{"id":1,"name":"David Roberts","color":"#E5484D"},{"id":2,"name":"Jesse Jenkins","color":"#2F7CF6"}]},
   {"para":2,"text":"Transmission lines take years to permit while distribution upgrades can start next quarter.","kept":13,"cut":1,"ticsCut":0,"ticsKept":0,"v":"v000000003","av":"av00000003","key":"2-v000000003-0","readings":[]},
   {"para":3,"text":"Manufacturing costs for wind turbines and inverters fell steadily over the last decade.","kept":13,"cut":0,"ticsCut":0,"ticsKept":0,"v":"v000000004","av":"av00000004","key":"3-v000000004-0","readings":[]},
   {"para":4,"text":"Heat pumps work efficiently even in subzero winters when sized for the building envelope.","kept":14,"cut":0,"ticsCut":0,"ticsKept":0,"v":"v000000005","av":"av00000005","key":"4-v000000005-0","readings":[]},

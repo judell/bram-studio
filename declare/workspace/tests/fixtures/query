@@ -1,1 +1,11 @@
-[{"status":"done","model":"ggml-large-v3-turbo.bin","prompt":"","duration_s":180,"finished_at":"2026-12-13 10:00:00"}]
+[
+  {"status": "done", "model": "ggml-large-v3-turbo.bin", "prompt": "", "duration_s": 180, "finished_at": "2026-12-13 10:00:00",
+   "id": 1, "t0": 0.0, "t1": 4.2, "text": "Hello everyone welcome to the solar power show today.", "speaker_id": 1, "name": "David Roberts", "color": "#E5484D", "para": 0},
+  {"status": "done", "id": 2, "t0": 4.2, "t1": 9.8, "text": "Grid scale batteries are changing how utilities balance evening demand.", "speaker_id": 1, "name": "David Roberts", "color": "#E5484D"},
+  {"status": "done", "id": 3, "t0": 9.8, "t1": 15.1, "text": "Transmission lines take years to permit while distribution upgrades can start next quarter.", "speaker_id": null, "name": null, "color": null},
+  {"status": "done", "id": 4, "t0": 15.1, "t1": 21.0, "text": "So the question is whether the grid can take it at all, and solar is the test.", "speaker_id": 2, "name": "Jesse Jenkins", "color": "#2F7CF6"},
+  {"status": "done", "id": 5, "t0": 21.0, "t1": 26.4, "text": "Rooftop solar in particular, because it arrives where the load is.", "speaker_id": 2, "name": "Jesse Jenkins", "color": "#2F7CF6"},
+  {"status": "done", "id": 6, "t0": 26.4, "t1": 31.9, "text": "Utilities used to plan for peaks a decade out.", "speaker_id": 1, "name": "David Roberts", "color": "#E5484D"},
+  {"status": "done", "id": 7, "t0": 31.9, "t1": 37.2, "text": "Now a data center shows up and wants a gigawatt by spring.", "speaker_id": 1, "name": "David Roberts", "color": "#E5484D"},
+  {"status": "done", "id": 8, "t0": 37.2, "t1": 42.5, "text": "That is the story of the whole decade in one request.", "speaker_id": 2, "name": "Jesse Jenkins", "color": "#2F7CF6"}
+]

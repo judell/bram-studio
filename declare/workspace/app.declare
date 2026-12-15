@@ -14,10 +14,20 @@ transcription status/trigger, single Video/Audio player with scrubber, second
 opinion controls, Undo/Redo, and collapsible Cuts list on the left; and a pinned
 Find bar over a virtualized `Table` of paragraph cards on the right.
 
-Slice 1 of 2 (`declare-workspace-core`): core editing flow. Samples mode and the
-Raw transcript view layer on in slice 2 (`declare-workspace-samples-and-raw`).
-The server is Studio's own `serve_media.py`, unchanged: the same routes, bodies,
-`/events` pushes, and `/podcast/log` events.
+Slice 1 (`declare-workspace-core`) was the core editing flow. Slice 2
+(`declare-workspace-samples-and-raw`) layered on **Samples** mode (the paragraphs
+as word chips; a stretch of them picked and given to a speaker, `/words/speaker`;
+the stretches listed, played and cleared, `/speakers/samples`) and the **Raw
+transcript** view (`?view=raw`: whisper's segments with their times, the
+original recording playing from a clicked time, Find over the segments). One
+program and one bundle serve both views, as `Podcast.xmlui` does with its
+`view` prop. The server is Studio's own `serve_media.py`, unchanged: the same
+routes, bodies, `/events` pushes, and `/podcast/log` events.
+
+Where this page differs from the XMLUI one, on purpose: a stretch of words is
+picked by a click and a Shift-click (or a double-click for one word), and a drag
+across the chips extends it while it stays over them; a Find hit is coloured
+text rather than a background mark (a run style has no background).
 
 The plan:
 - **The data.** `transcript` (SQL), `textDoc` (`/transcripts/text`), `paras`
@@ -71,19 +81,51 @@ script {
         return String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
     }
 
-    // Find counts across paragraphs (matches index.html studioFindPlan).
-    function findCounts(paras: any[], needle: string): any {
+    // Find counts across rows with a `text` field (matches index.html
+    // studioFindPlan): the paragraphs keyed by `para`, the raw segments by `id`.
+    function findCounts(rows: any[], needle: string, keyField: string): any {
         const q = String(needle || "").trim().toLowerCase()
         const idx: number[] = [], keys: number[] = [], counts: number[] = []
         let total = 0
         if (q.length < 2) return { idx: idx, keys: keys, counts: counts, total: 0 }
-        for (let i = 0; i < paras.length; i++) {
-            const s = String(paras[i].text || "").toLowerCase()
+        for (let i = 0; i < rows.length; i++) {
+            const s = String(rows[i].text || "").toLowerCase()
             let n = 0, at = s.indexOf(q)
             while (at >= 0) { n++; at = s.indexOf(q, at + q.length) }
-            if (n) { idx.push(i); keys.push(paras[i].para); counts.push(n); total += n }
+            if (n) { idx.push(i); keys.push(rows[i][keyField]); counts.push(n); total += n }
         }
         return { idx: idx, keys: keys, counts: counts, total: total }
+    }
+    // A word inside a picked stretch (word ids rise with position).
+    function inRange(id: number, a: number, b: number): boolean {
+        if (a < 0) return false
+        const lo = b < 0 ? a : Math.min(a, b), hi = b < 0 ? a : Math.max(a, b)
+        return id >= lo && id <= hi
+    }
+    // The segment being spoken at t (segments are in time order).
+    function segmentAt(rows: any[], t: number): number {
+        let lo = 0, hi = rows.length - 1, found: any = null
+        while (lo <= hi) {
+            const mid = (lo + hi) >> 1
+            if (rows[mid].t0 <= t) { found = rows[mid]; lo = mid + 1 } else hi = mid - 1
+        }
+        return found != null && t < found.t1 + 1 ? found.id : -1
+    }
+    // The last segment starting at or before t, as an index; -1 when none.
+    function segmentIndexAt(rows: any[], t: number): number {
+        let k = -1
+        for (let j = 0; j < rows.length; j++) { if (rows[j].t0 <= t) k = j }
+        return k
+    }
+    // A picked stretch's place in its paragraph's clip, by the marks
+    // ([offset, seconds, id] per kept word): from its first word's start to the
+    // next word's start after its last, or the clip's end (-1).
+    function selectionTimes(m: any, a: number, b: number): any {
+        if (!Array.isArray(m)) return null
+        let k0 = m.findIndex((x: any) => x[2] === a), k1 = m.findIndex((x: any) => x[2] === b)
+        if (k0 < 0 || k1 < 0) return null
+        if (k0 > k1) { const k = k0; k0 = k1; k1 = k }
+        return { from: m[k0][1], to: k1 + 1 < m.length ? m[k1 + 1][1] : -1 }
     }
     function findAt(c: any, cursor: number): any {
         const none = { total: 0, cursor: 0, activeRow: -1, activeKey: -1, activeOcc: -1 }
@@ -152,10 +194,32 @@ schema LastCut [ ids[]: number, text: string, unheard?: boolean, crammed?: boole
 schema Reading [ ids[]: number, text: string, heard: string, agreed: number, swap?: boolean,
     t0: number, t1: number, times?: any, after?: number, key: string,
     ht0?: number, ht1?: number, playable: boolean, was: string, now: string, by: string ]
+// A kept word in Samples mode (`/transcripts/paras?words=1`): its speaker `s`
+// and how it got one (`h`: "tag" by hand, "voiceprint" by matching).
+schema TWord [ id: number, w: string, s?: number, h?: string, u?: number, c?: string ]
+schema Speaker [ id: number, name: string, color?: string ]
 schema Para [ para: number, text: string, kept: number, cut: number, ticsCut: number, ticsKept: number,
     v: string, av?: string, key: string, suspect?: boolean, other?: number,
-    readings[]?: Reading, lastCut?: LastCut ]
+    readings[]?: Reading, lastCut?: LastCut, wl[]?: TWord, speakers[]?: Speaker ]
 schema ParasWrap [ items[]: Para ]
+
+// Samples (`/speakers/samples`): each run of hand-tagged kept words, and the
+// check's flags (runs of it that sound like someone else).
+schema SampleFlag [ t0: number, t1: number, like?: number, likeName: string, text: string,
+    fromId?: number, toId?: number ]
+schema Stretch [ key: string, speaker?: number, name: string, color?: string, t0: number, t1: number,
+    fromId: number, toId: number, secs: number, text: string, flags[]: SampleFlag ]
+schema Samples [ stretches[]: Stretch, checked?: boolean, checking?: boolean, waiting?: boolean ]
+schema StatRow [ id: number, name: string, color?: string, tagged: number, matched: number, ready: boolean ]
+schema SpeakerStats [ need: number, speakers[]: StatRow ]
+schema SampleSel [ para: number, anchor: number, focus: number ]
+
+// The Raw transcript: whisper's segments (`POST /query`), with the speaker a
+// segment was given.
+schema Segment [ id: number, t0: number, t1: number, text: string, speaker_id?: number, name?: string, color?: string ]
+schema SegmentsWrap [ items[]: Segment ]
+schema ParaStartRow [ t0?: number ]
+schema PlayParaRow [ para?: number ]
 
 schema TextDoc [ text: string, keptWords: number, cutWords: number,
     canUndo: boolean, canRedo: boolean, undoLabel: string, redoLabel: string ]
@@ -371,6 +435,189 @@ class ReadingRow [ width = 100%,
     ]
 
 
+// ── Samples mode: a word, the speakers to give a stretch to, the stretches ──
+
+// One kept word of a paragraph in Samples mode. A sample's word (tagged by
+// hand) is underlined, and its hover names whose it is. A click starts a
+// stretch at this word, a Shift-click extends the stretch to it, a double-click
+// picks just this word; a drag that starts on a word extends the stretch across
+// the words it passes over (each chip notices the pointer over it while a drag
+// is on). The press is the chip's, so the Table does not scroll on it.
+
+class WordChip extends Control [ height = 24, padding = [0, 3, 0, 3], cornerRadius = 4,
+    para: number = -1,
+    selA: number = -1,
+    selF: number = -1,
+    roster: Speaker[] = [],
+    wid: number = { :id ?? -1 },
+    word: string = { :w ?? "" },
+    speaker: number = { :s ?? -1 },
+    tagged: boolean = { (:h ?? "") == "tag" && classroot.speaker >= 0 },
+    inSel: boolean = { inRange(classroot.wid, classroot.selA, classroot.selF) },
+    speakerName: string = { classroot.roster.find((r) => r.id == classroot.speaker)?.name ?? "a deleted speaker" },
+    accessibilityLabel = { classroot.word },
+    tooltipLabel = { classroot.tagged ? "Sample: " + classroot.speakerName : "" },
+    fill = { classroot.inSel ? app.wordSelBg : hovered ? provided("theme").controlHovered : null },
+    press() { },
+    onClick(e: PointerEvent) { app.pickWord(para, wid, e.shift) },
+    onDoubleClick() { app.pickWord(para, wid, false) },
+    onDragStart(e: PointerEvent) { app.beginWordDrag(para, wid) },
+    onDrag(e: PointerEvent) { },
+    onDragEnd(e: DragEndEvent) { app.endWordDrag() },
+    trackChanges = ["hovered"],
+    onChange() { if (hovered && app.sampleDrag) app.extendSel(para, wid) },
+    TextLabel [ fontSize = 14, wrap = false, text = { classroot.word },
+        underline = { classroot.tagged }, textColor = { provided("theme").text } ]
+    ]
+
+
+// A sample's sound alone (`/speakers/sample-audio`), playing as soon as it is
+// in, with Pause and a readout: the Audio takes no room of its own.
+
+class MiniPlayer [ width = 100%, height = 26,
+    src: string = "",
+    sound: Audio [ source = { classroot.src }, playing = true ],
+    layout: SimpleLayout [ axis = x, spacing = 8, align = center ],
+    toggle: RowOutlined [
+        press() { classroot.sound.playing = !classroot.sound.playing },
+        TextLabel [ fontSize = 12, fontWeight = semibold, wrap = false, text = { classroot.sound.playing ? "Pause" : "Play" } ]
+        ],
+    Text [ fontSize = 12, numeralWidth = tabular, wrap = false, textColor = { provided("theme").textMuted },
+        text = { stamp(classroot.sound.position) + " / " + stamp(classroot.sound.duration) } ],
+    Text [ fontSize = 12, visible = { classroot.sound.failed }, textColor = { provided("theme").error }, text = "didn’t load" ]
+    ]
+
+
+// A run of a sample the check flagged: it sounds like someone else. Undecided
+// until you listen; Clear untags just its words.
+
+class FlagRow [ width = 100%, padding = [2, 0, 0, 12],
+    fT0: number = { :t0 ?? 0 },
+    fT1: number = { :t1 ?? 0 },
+    fLike: string = { :likeName ?? "" },
+    fText: string = { :text ?? "" },
+    fFrom: number = { :fromId ?? -1 },
+    fTo: number = { :toId ?? -1 },
+    fKey: string = { "flag-" + classroot.fT0 },
+    isOpen: boolean = { app.openSample == classroot.fKey },
+    layout: SimpleLayout [ axis = y, spacing = 4 ],
+    head: View [ width = 100%,
+        layout: WrappingLayout [ spacing = 8, rowSpacing = 4, align = center ],
+        Text [ fontSize = 13, fontWeight = semibold, textColor = { app.warnInk }, text = "⚠ Undecided" ],
+        playBtn: RowGhost [
+            press() { app.toggleSample(classroot.fKey) },
+            TextLabel [ fontSize = 12, fontWeight = semibold, wrap = false, text = { classroot.isOpen ? "Close" : "Play" } ]
+            ],
+        clearBtn: RowGhost [ visible = { classroot.fFrom >= 0 },
+            tooltipLabel = "Stop using just this part as a sample (Undo brings it back)",
+            press() { app.clearSample(classroot.fFrom, classroot.fTo) },
+            TextLabel [ fontSize = 12, fontWeight = semibold, wrap = false, text = "Clear" ]
+            ]
+        ],
+    Text [ width = 100%, fontSize = 13, textColor = { app.warnInk },
+        text = { "Sounds like " + classroot.fLike + ", " + stamp(classroot.fT0) + "–" + stamp(classroot.fT1) + ": “" + classroot.fText + "”" } ],
+    MiniPlayer [ exists = { classroot.isOpen }, src = { app.sampleAudioUrl(classroot.fT0, classroot.fT1) } ]
+    ]
+
+
+// One sample stretch in the left pane's Samples list (`/speakers/samples`):
+// whose, where and how long, Play (its sound alone) and Clear (untags it; Undo
+// brings it back), its first words, and the check's flags under it.
+
+class SampleRow [ width = 100%, padding = [2, 0, 6, 0],
+    sKey: string = { :key ?? "" },
+    sName: string = { :name ?? "" },
+    sColor: string = { :color ?? "" },
+    sT0: number = { :t0 ?? 0 },
+    sT1: number = { :t1 ?? 0 },
+    sSecs: number = { :secs ?? 0 },
+    sText: string = { :text ?? "" },
+    sFrom: number = { :fromId ?? -1 },
+    sTo: number = { :toId ?? -1 },
+    flagCount: number = { (:flags ?? []).length },
+    isOpen: boolean = { app.openSample == classroot.sKey },
+    nameInk: Color = { classroot.sColor != "" ? Color.from(classroot.sColor) : provided("theme").textMuted },
+    layout: SimpleLayout [ axis = y, spacing = 4 ],
+    head: View [ width = 100%,
+        layout: WrappingLayout [ spacing = 8, rowSpacing = 4, align = center ],
+        Text [ visible = { classroot.flagCount > 0 }, fontSize = 13, fontWeight = semibold, textColor = { app.warnInk }, text = "⚠ Undecided" ],
+        Text [ fontSize = 13, fontWeight = semibold, textColor = { classroot.nameInk }, text = { classroot.sName } ],
+        Text [ fontSize = 13, textColor = { provided("theme").textMuted }, text = { stamp(classroot.sT0) + " · " + classroot.sSecs + " s" } ],
+        playBtn: RowGhost [
+            press() { app.toggleSample(classroot.sKey) },
+            TextLabel [ fontSize = 12, fontWeight = semibold, wrap = false, text = { classroot.isOpen ? "Close" : "Play" } ]
+            ],
+        clearBtn: RowGhost [
+            tooltipLabel = "Stop using this as a sample (the words stay; Undo brings it back)",
+            press() { app.clearSample(classroot.sFrom, classroot.sTo) },
+            TextLabel [ fontSize = 12, fontWeight = semibold, wrap = false, text = "Clear" ]
+            ]
+        ],
+    Text [ width = 100%, fontSize = 13, textColor = { provided("theme").textMuted }, text = { classroot.sText } ],
+    MiniPlayer [ exists = { classroot.isOpen }, src = { app.sampleAudioUrl(classroot.sT0, classroot.sT1) } ],
+    flags: View [ width = 100%, visible = { classroot.flagCount > 0 },
+        layout: SimpleLayout [ axis = y, spacing = 4 ],
+        FlagRow [ datapath = :flags[], identityKey = :t0 ]
+        ]
+    ]
+
+
+// ── The Raw transcript: one of whisper's segments ───────────────────────────
+
+// Its time (click to play from there in the original recording), its speaker
+// if it was given one, and its text with the Find hits marked. The segment
+// playing is tinted; the one the Workspace's paragraph starts in, on arrival,
+// more faintly (`rawPlace`).
+
+class SegmentRow extends TableRow [ width = 100%, padding = [0, 0, 8, 0],
+    segId: number = { :id ?? -1 },
+    segT0: number = { :t0 ?? 0 },
+    segText: string = { :text ?? "" },
+    segName: string = { :name ?? "" },
+    segColor: string = { :color ?? "" },
+    playingHere: boolean = { app.currentId == classroot.segId },
+    placed: boolean = { app.rawPlace == classroot.segId },
+    activeOccHere: number = { app.plan.activeKey == classroot.segId ? app.plan.activeOcc : -1 },
+    renderedHtml: string = { highlightHtml(classroot.segText, app.needle, classroot.activeOccHere) },
+    nameInk: Color = { classroot.segColor != "" ? Color.from(classroot.segColor) : provided("theme").textMuted },
+
+    // Table.showRow() brings this row into being; once here, scroll it to the top.
+    landed: boolean = { app.landing != null && app.landing.target == rowIndex },
+    arrivedSeq: number = -1,
+    landingSeq: number = { classroot.landed ? app.landSeq : -1 },
+    trackChanges = ["landingSeq"],
+    onChange() { if (landed) afterSettle(() => this.arrive()) },
+    onInit() { if (landed) afterSettle(() => this.arrive()) },
+    arrive() {
+        if (!landed || arrivedSeq == app.landSeq) return
+        arrivedSeq = app.landSeq
+        this.scrollIntoView("start", false, 0)
+        app.landedAt(rowIndex)
+        },
+
+    lineFill: Color? = { classroot.playingHere ? app.cardSelectedBg : classroot.placed ? app.cardBg : null },
+    layout: SimpleLayout [ axis = y ],
+    line: View [ width = 100%, padding = [4, 8, 4, 4], cornerRadius = 6,
+        fill = { classroot.lineFill },
+        layout: SimpleLayout [ axis = x, spacing = 10, align = start ],
+        timeBtn: RowGhost [ height = 22, padding = [0, 6, 0, 6],
+            accessibilityLabel = { "Play from " + stamp(classroot.segT0) }, tooltipLabel = "Play from here",
+            press() { app.playFrom(classroot.segT0) },
+            TextLabel [ fontSize = 12, numeralWidth = tabular, wrap = false, text = { stamp(classroot.segT0) } ]
+            ],
+        Text [ width = 120, fontSize = 13, fontWeight = semibold, wrap = false, textColor = { classroot.nameInk },
+            text = { classroot.segName != "" ? classroot.segName : "—" } ],
+        HTMLText [ flexes = true, fontSize = 14, lineHeight = 1.5,
+            bodyColor = { provided("theme").text },
+            textStyles = { {
+                FindHit: { ...FindHit, textColor: app.dark ? 0xFBBF24 : 0x9A5B00 },
+                FindActive: { ...FindActive, textColor: app.dark ? 0x60A5FA : 0x1D4ED8 }
+                } },
+            html = { classroot.renderedHtml } ]
+        ]
+    ]
+
+
 // ── One paragraph card in the virtualized right-pane Table ──────────────────
 
 class ParaRow extends TableRow [ width = 100%, padding = [0, 0, 12, 0],
@@ -382,7 +629,13 @@ class ParaRow extends TableRow [ width = 100%, padding = [0, 0, 12, 0],
     ticsKeptCount: number = { :ticsKept ?? 0 },
     lastCutObj: LastCut? = { :lastCut ?? null },
     readingsList: Reading[] = { :readings ?? [] },
+    roster: Speaker[] = { :speakers ?? [] },
     picked: boolean = { app.currentPara == classroot.paraNum },
+    // Samples mode: the stretch picked on this card, if any (word ids).
+    selAnchor: number = { app.sampleSel != null && app.sampleSel.para == classroot.paraNum ? app.sampleSel.anchor : -1 },
+    selFocus: number = { app.sampleSel != null && app.sampleSel.para == classroot.paraNum ? app.sampleSel.focus : -1 },
+    hasSel: boolean = { classroot.selAnchor >= 0 },
+    idlePlayLabel: string = { app.tagMode && classroot.hasSel ? "Play selection" : "Play" },
     isEditing: boolean = { classroot.picked && app.editing },
     isPreparing: boolean = { app.isPreparingPara(classroot.paraNum) },
     isPlayingHere: boolean = { classroot.picked && app.playerPlaying },
@@ -428,8 +681,19 @@ class ParaRow extends TableRow [ width = 100%, padding = [0, 0, 12, 0],
         topRow: View [ width = 100%,
             layout: SimpleLayout [ axis = x, spacing = 6, align = start ],
 
+            // Samples mode: the paragraph as word chips, a stretch of them picked
+            // for a speaker (WordChip). A click between the chips selects the card.
+            wordsWrap: View [ flexes = true, visible = { app.tagMode }, padding = 6, cornerRadius = 4,
+                onClick() { if (!classroot.picked) app.selectPara(classroot.paraNum, "click") },
+                layout: WrappingLayout [ spacing = 2, rowSpacing = 2, align = center ],
+                WordChip [ datapath = :wl[], identityKey = :id, para = { classroot.paraNum },
+                    selA = { classroot.selAnchor }, selF = { classroot.selFocus }, roster = { classroot.roster } ],
+                Text [ width = 100%, visible = { classroot.paraText == "" }, fontSize = 14,
+                    textColor = { provided("theme").textMuted }, text = "(all of this paragraph is cut)" ]
+                ],
+
             // Read view: click 1 selects card; click 2 on already-selected card enters edit mode.
-            readWrap: View [ flexes = true, visible = { !classroot.isEditing }, padding = 6, cornerRadius = 4,
+            readWrap: View [ flexes = true, visible = { !classroot.isEditing && !app.tagMode }, padding = 6, cornerRadius = 4,
                 onClick() {
                     if (!classroot.picked) app.selectPara(classroot.paraNum, "click")
                     else app.beginEdit(classroot.paraNum, classroot.paraText)
@@ -460,7 +724,7 @@ class ParaRow extends TableRow [ width = 100%, padding = [0, 0, 12, 0],
                 onBlur() { app.blurEdit(classroot.paraNum, classroot.paraText) }
                 ],
 
-            clearBtn: RowGhost [ visible = { classroot.picked && classroot.keptCount > 0 },
+            clearBtn: RowGhost [ visible = { classroot.picked && classroot.keptCount > 0 && !app.tagMode },
                 padding = [0, 6, 0, 6],
                 accessibilityLabel = "Cut this whole paragraph",
                 tooltipLabel = "Cut this whole paragraph (Undo brings it back)",
@@ -469,22 +733,46 @@ class ParaRow extends TableRow [ width = 100%, padding = [0, 0, 12, 0],
                 ]
             ],
 
-        // Selected card action line: Play / Pause / Preparing…, Replace everywhere…, edit hint.
+        // Samples mode, a stretch picked on this card: whose voice it is.
+        sampleForRow: View [ width = 100%, visible = { app.tagMode && classroot.hasSel },
+            layout: WrappingLayout [ spacing = 6, rowSpacing = 4, align = center ],
+            Text [ fontSize = 13, textColor = { provided("theme").textMuted }, text = "Sample for:" ],
+            RowOutlined [ datapath = :speakers[], identityKey = :id,
+                press() { app.tagSel(:id ?? -1) },
+                TextLabel [ fontSize = 12, fontWeight = semibold, wrap = false, text = { :name ?? "" } ]
+                ],
+            Text [ fontSize = 13, visible = { classroot.roster.length == 0 }, textColor = { provided("theme").textMuted },
+                text = "no speakers yet: add them in Settings › Speakers" ],
+            cancelSelBtn: RowGhost [
+                press() { app.cancelSel() },
+                TextLabel [ fontSize = 12, fontWeight = semibold, wrap = false, text = "Cancel" ]
+                ]
+            ],
+
+        // Selected card action line: Play / Pause / Preparing… (Play selection in
+        // Samples mode with a stretch picked), Replace everywhere…, the edit hint;
+        // in Samples mode, what a click does here and the way back to editing.
         actionRow: View [ width = 100%, visible = { classroot.picked },
             layout: WrappingLayout [ spacing = 8, rowSpacing = 4, align = center ],
             playBtn: RowGhost [ visible = { classroot.keptCount > 0 },
                 tooltipLabel = { classroot.isPreparing ? "Click to cancel" : "" },
                 press() { app.cardPlayClick(classroot.paraNum, classroot.paraText) },
                 TextLabel [ fontSize = 12, fontWeight = semibold, wrap = false,
-                    text = { classroot.isPreparing ? "Preparing…" : classroot.isPlayingHere ? "Pause" : "Play" } ]
+                    text = { classroot.isPreparing ? "Preparing…" : classroot.isPlayingHere ? "Pause" : classroot.idlePlayLabel } ]
                 ],
             replaceBtn: RowGhost [ visible = { !classroot.hasReplaceOffer && app.selReplaceWord != "" },
                 tooltipLabel = { "Replace “" + app.selReplaceWord + "” in every paragraph" },
                 press() { app.offerReplace(classroot.paraNum, app.selReplaceWord) },
                 TextLabel [ fontSize = 12, fontWeight = semibold, wrap = false, text = "Replace everywhere…" ]
                 ],
-            Text [ fontSize = 12, textColor = { provided("theme").textMuted },
-                text = { classroot.isEditing ? "Editing · saves when you click outside" : "Click the text to edit" } ]
+            Text [ fontSize = 12, visible = { !app.tagMode }, textColor = { provided("theme").textMuted },
+                text = { classroot.isEditing ? "Editing · saves when you click outside" : "Click the text to edit" } ],
+            Text [ fontSize = 12, visible = { app.tagMode }, textColor = { provided("theme").textMuted },
+                text = "Click a word, Shift-click the last one (or drag across them), to mark a voice ·" ],
+            editTextBtn: RowGhost [ visible = { app.tagMode },
+                press() { app.setSamples(false, "card") },
+                TextLabel [ fontSize = 12, fontWeight = semibold, wrap = false, text = "Edit text" ]
+                ]
             ],
 
         // Inline Replace everywhere box (dry-run count + After input + Replace/Cancel).
@@ -582,10 +870,121 @@ App [ appName = "Bram Studio · Workspace", minWidth = 640,
     q: string = { "source=" + encodeURIComponent(app.source) + (app.openSlug != "" ? "&p=" + encodeURIComponent(app.openSlug) : "") },
     queryUrl: string = { app.api + "/query" + (app.openSlug != "" ? "?p=" + encodeURIComponent(app.openSlug) : "") },
 
-    // Query params on arrival (?para=&back=).
+    // Query params on arrival (?para=&back=&view=raw).
     initPara: number = { pageNumber("para") },
     backHref: string = { pageParam("back") },
     jumped: boolean = false,
+
+    // ── The view: the Workspace, or the Raw transcript (?view=raw). The shell's
+    //    tabs carry the place: the selected paragraph, or in the Raw transcript
+    //    the paragraph of the segment playing.
+    view: string = { pageParam("view") },
+    raw: boolean = { app.view == "raw" },
+    rawPara: number = -1,
+    tabPara: number = { app.raw ? app.rawPara : app.currentPara },
+
+    // ── Samples mode: the paragraphs as words; a stretch picked (word ids,
+    //    anchor to focus, either order) for a speaker.
+    tagMode: boolean = false,
+    sampleSel: SampleSel? = null,
+    sampleDrag: boolean = false,
+    openSample: string = "",
+    samplesHold: number = -1,
+    samplesOpen: boolean = true,
+    samplesInfoOpen: boolean = false,
+    warnInk: Color = { app.dark ? 0xFBBF24 : 0xB45309 },
+    wordSelBg: Color = { app.dark ? 0x2B4A6B : 0xCFE3FA },
+    setSamples(v: boolean, by: string) {
+        if (v == tagMode) return
+        // The selected card is held: landed again once the paragraphs come back as words.
+        samplesHold = currentPara
+        sampleSel = null
+        editing = false
+        rep = null
+        repAfter = ""
+        selText = ""
+        tagMode = v
+        logEvent(({ ev: v ? "samples-on" : "samples-off", by: by, para: currentPara >= 0 ? currentPara : null }))
+        },
+    pickWord(para: number, id: number, extend: boolean) {
+        if (currentPara != para) selectPara(para, "click")
+        const s = sampleSel
+        sampleSel = extend && s != null && s.para == para ? ({ para: para, anchor: s.anchor, focus: id }) : ({ para: para, anchor: id, focus: id })
+        logEvent(({ ev: "select", para: para, from: sampleSel.anchor, to: sampleSel.focus }))
+        },
+    beginWordDrag(para: number, id: number) {
+        if (currentPara != para) selectPara(para, "click")
+        if (sampleSel == null || sampleSel.para != para) sampleSel = ({ para: para, anchor: id, focus: id })
+        sampleDrag = true
+        },
+    extendSel(para: number, id: number) {
+        const s = sampleSel
+        if (s == null || s.para != para || s.focus == id) return
+        sampleSel = ({ para: para, anchor: s.anchor, focus: id })
+        },
+    endWordDrag() {
+        sampleDrag = false
+        if (sampleSel != null) logEvent(({ ev: "select", para: sampleSel.para, from: sampleSel.anchor, to: sampleSel.focus }))
+        },
+    cancelSel() { sampleSel = null },
+    tagSel(speaker: number) {
+        const s = sampleSel
+        if (s == null || speaker < 0) return
+        logEvent(({ ev: "tag", speaker: speaker, anchor: s.anchor, focus: s.focus }))
+        tagRange(s.anchor, s.focus, speaker)
+        sampleSel = null
+        },
+    tagRange(fromId: number, toId: number, speaker: number) {
+        tagBody = ({ source: source, from_id: fromId, to_id: toId, speaker_id: speaker >= 0 ? speaker : null })
+        tagPost.fetch()
+        },
+    clearSample(fromId: number, toId: number) { tagRange(fromId, toId, -1) },
+    toggleSample(key: string) { openSample = openSample == key ? "" : key },
+    sampleAudioUrl(t0: number, t1: number) -> string {
+        return api + "/speakers/sample-audio?source=" + encodeURIComponent(source) + "&t0=" + t0 + "&t1=" + t1
+        },
+    taggedLine: string = {
+        (app.speakerStats.value?.speakers ?? []).length == 0 ? "No speakers yet: add them in Settings › Speakers."
+            : "Samples: " + (app.speakerStats.value?.speakers ?? []).map((s) => s.name.split(" ")[0] + " " + Math.round(s.tagged) + " s").join(" · ")
+        },
+    flaggedCount: number = { app.stretches.filter((x) => x.flags.length > 0).length },
+    samplesChecking: boolean = { app.samples.value?.checking ?? false },
+    samplesWaiting: boolean = { app.samples.value?.waiting ?? false },
+    samplesChecked: boolean = { app.samples.value?.checked ?? false },
+    sampleVerdict: string = { app.flaggedCount > 0 ? " · ⚠ " + app.flaggedCount + " with someone else in them" : " · all clean" },
+    sampleCheckedNote: string = { app.samplesWaiting ? " · checked after matching" : app.samplesChecked ? app.sampleVerdict : "" },
+    sampleCheckNote: string = { app.samplesChecking ? " · checking…" : app.sampleCheckedNote },
+    sampleSummary: string = { app.samples.value == null ? "Samples" : app.stretches.length + " samples" + app.sampleCheckNote },
+
+    // ── The Raw transcript's place: the segment playing (the player's position
+    //    against the segments), and the one the Workspace's paragraph starts
+    //    in, tinted on arrival until something plays.
+    currentId: number = { app.raw ? segmentAt(app.allSegments, app.player.position) : -1 },
+    currentSegT0: number = { app.allSegments.find((s) => s.id == app.currentId)?.t0 ?? 0 },
+    rawPlace: number = -2,
+    playFrom(t: number) {
+        stopAt = -1
+        if (rawPlace == -2) rawPlace = -1
+        player.position = t
+        player.playing = true
+        logEvent(({ ev: "raw-play", t: t }))
+        },
+    placeRaw() {
+        if (!raw || rawPlace != -2 || !segments.loaded) return
+        if (initPara >= 0 && !paraStart.loaded) return
+        const t = initPara >= 0 ? ((paraStart.value ?? [])[0]?.t0 ?? null) : null
+        const k = t == null ? -1 : segmentIndexAt(allSegments, t)
+        rawPlace = k >= 0 ? allSegments[k].id : -1
+        logEvent(({ ev: "raw-place", para: initPara, t0: t, segment: k >= 0 ? allSegments[k].id : null }))
+        if (k >= 0) land(k, "raw-place")
+        },
+    handlePlayPara() {
+        const p = (playParaRow.value ?? [])[0]?.para ?? -1
+        if (p < 0 || p == rawPara) return
+        rawPara = p
+        if (rawPlace == -2) rawPlace = -1
+        logEvent(({ ev: "raw-play-place", segment: currentId, para: p }))
+        },
 
     // ── Read DataSources
 
@@ -600,7 +999,7 @@ App [ appName = "Bram Studio · Workspace", minWidth = 640,
     textDoc: DataSource [ autoFetch = true, schema = TextDoc,
         url = { !app.transcribed ? "" : app.api + "/transcripts/text?" + app.q } ],
     paras: DataSource [ autoFetch = true, schema = Para[],
-        url = { !app.transcribed ? "" : app.api + "/transcripts/paras?" + app.q },
+        url = { !app.transcribed ? "" : app.api + "/transcripts/paras?" + app.q + (app.tagMode ? "&words=1" : "") },
         onLoad() { app.handleParasLoaded() }
         ],
     cutList: DataSource [ autoFetch = true, schema = CutList,
@@ -609,6 +1008,40 @@ App [ appName = "Bram Studio · Workspace", minWidth = 640,
         ],
     opinionList: DataSource [ autoFetch = true, schema = OpinionList,
         url = { !app.transcribed ? "" : app.api + "/transcripts/opinions?" + app.q } ],
+
+    // Samples: the stretches and their check, while Samples is on; each
+    // speaker's tagged time, always.
+    samples: DataSource [ autoFetch = true, schema = Samples,
+        url = { !app.transcribed || !app.tagMode ? "" : app.api + "/speakers/samples?" + app.q } ],
+    stretches: Stretch[] = { app.samples.value?.stretches ?? [] },
+    speakerStats: DataSource [ autoFetch = true, schema = SpeakerStats,
+        url = { app.source == "" ? "" : app.api + "/speakers/stats?" + app.q } ],
+    tagBody: object = { {} },
+    tagPost: DataSource [ url = { app.api + "/words/speaker" }, method = "POST", body = { app.tagBody },
+        onError() { app.toast.say("Tagging failed.") }
+        ],
+
+    // The Raw transcript: whisper's segments; where the Workspace's paragraph
+    // starts (its arrival); the paragraph of the segment playing (the
+    // Workspace's place, carried on the tabs). The extra query parameter keeps
+    // each ask distinct: the server reads only `p`.
+    segments: DataSource [ method = "POST", autoFetch = true, schema = Segment[],
+        url = { !app.raw || app.source == "" ? "" : app.queryUrl + (app.queryUrl.indexOf("?") >= 0 ? "&" : "?") + "ask=segments" },
+        body = { { sql: "SELECT g.id, g.t0, g.t1, g.text, g.speaker_id, s.name, s.color FROM segments g LEFT JOIN speakers s ON s.id = g.speaker_id WHERE g.source = ? ORDER BY g.t0", params: [app.source] } },
+        onLoad() { app.placeRaw() }
+        ],
+    allSegments: Segment[] = { app.segments.value ?? [] },
+    segmentsSet: Dataset [ schema = SegmentsWrap, contents = { { items: app.allSegments } } ],
+    paraStart: DataSource [ method = "POST", autoFetch = true, schema = ParaStartRow[],
+        url = { !app.raw || app.source == "" || app.initPara < 0 ? "" : app.queryUrl + (app.queryUrl.indexOf("?") >= 0 ? "&" : "?") + "ask=para-start&para=" + app.initPara },
+        body = { { sql: "SELECT min(t0) AS t0 FROM words WHERE source = ? AND para = ?", params: [app.source, app.initPara] } },
+        onLoad() { app.placeRaw() }
+        ],
+    playParaRow: DataSource [ method = "POST", autoFetch = true, schema = PlayParaRow[],
+        url = { !app.raw || app.source == "" || app.currentId < 0 ? "" : app.queryUrl + (app.queryUrl.indexOf("?") >= 0 ? "&" : "?") + "ask=play-para&seg=" + app.currentId },
+        body = { { sql: "SELECT para FROM words WHERE source = ? AND t0 <= ? ORDER BY t0 DESC LIMIT 1", params: [app.source, app.currentSegT0] } },
+        onLoad() { app.handlePlayPara() }
+        ],
 
     allParas: Para[] = { app.paras.value ?? [] },
     parasSet: Dataset [ schema = ParasWrap, contents = { { items: app.allParas } } ],
@@ -631,6 +1064,7 @@ App [ appName = "Bram Studio · Workspace", minWidth = 640,
             logEvent(({ ev: "caret", para: currentPara, at: at, t: t }))
             }
         if (videoCmd != null && videoCmd.oldText != null) applyPlay("marks")
+        if (pendingSelPlay) playSel()
         },
 
     // Clip times for a reading's Play button.
@@ -920,12 +1354,17 @@ App [ appName = "Bram Studio · Workspace", minWidth = 640,
             } else if (m.changed == "transcripts") {
                 app.transProgress = null
                 app.transcript.fetch(); app.textDoc.fetch(); app.cutList.fetch(); app.paras.fetch(); app.opinionList.fetch()
+                if (app.raw) app.segments.fetch()
             } else if (m.changed == "speakers") {
-                app.paras.fetch()
+                app.paras.fetch(); app.speakerStats.fetch()
+                if (app.raw) app.segments.fetch()
             } else if (m.changed == "readings") {
                 app.paras.fetch()
             } else if (m.changed == "words") {
-                app.textDoc.fetch(); app.cutList.fetch(); app.paras.fetch(); app.opinionList.fetch()
+                app.textDoc.fetch(); app.cutList.fetch(); app.paras.fetch(); app.opinionList.fetch(); app.speakerStats.fetch()
+                if (app.tagMode) app.samples.fetch()
+            } else if (m.samplesChecked != null) {
+                if (m.samplesChecked == app.source && app.tagMode) app.samples.fetch()
             } else if (m.opinion != null && m.opinion == app.source) {
                 if (m.done || m.failed) {
                     app.opinionProgress = null
@@ -989,6 +1428,7 @@ App [ appName = "Bram Studio · Workspace", minWidth = 640,
         logEvent(({ ev: "current", para: null, by: "outside", readBack: null }))
         },
     beginEdit(para: number, savedText: string) {
+        if (tagMode) return
         const fresh = currentPara != para
         if (fresh) selectPara(para, "click")
         editDraft = savedText
@@ -1039,7 +1479,7 @@ App [ appName = "Bram Studio · Workspace", minWidth = 640,
     followPara: number = { app.followItem?.para ?? -1 },
     followAv: string = { app.followItem == null ? "" : (app.followItem.av ?? app.followItem.v) },
     followText: string = { app.followItem?.text ?? "" },
-    arriving: boolean = { !app.jumped && app.initPara >= 0 && (app.allParas.length == 0 || app.allParas.some((x) => x.para == app.initPara && x.kept > 0)) },
+    arriving: boolean = { !app.raw && !app.jumped && app.initPara >= 0 && (app.allParas.length == 0 || app.allParas.some((x) => x.para == app.initPara && x.kept > 0)) },
 
     sourceUrl: string = { app.source != "" ? app.api + "/sources/" + encodeURIComponent(app.source) : "" },
     fallbackMediaUrl: string = { app.arriving ? "" : app.sourceUrl },
@@ -1091,8 +1531,23 @@ App [ appName = "Bram Studio · Workspace", minWidth = 640,
             logEvent(({ ev: "play", why: "card", para: para, deferred: true, caret: lastCaret >= 0 ? lastCaret : null }))
             return
             }
+        // Samples mode with a stretch picked: just that stretch, by the marks.
+        if (!playerPlaying && tagMode && sampleSel != null && sampleSel.para == para) {
+            if (!marks.loaded || !Array.isArray(marks.value)) { pendingSelPlay = true; marks.fetch(); return }
+            playSel()
+            return
+            }
         videoCmd = ({ para: para, play: !playerPlaying })
         applyPlay("card")
+        },
+    pendingSelPlay: boolean = false,
+    playSel() {
+        pendingSelPlay = false
+        const s = sampleSel
+        if (s == null) return
+        const t = selectionTimes(marks.value, s.anchor, s.focus)
+        videoCmd = t != null ? ({ para: s.para, play: true, from: t.from, to: t.to >= 0 ? t.to : null }) : ({ para: s.para, play: true })
+        applyPlay("selection")
         },
     togglePlayer() {
         if (mediaUrl == "") return
@@ -1226,7 +1681,8 @@ App [ appName = "Bram Studio · Workspace", minWidth = 640,
     needle: string = "",
     findCursor: number = 0,
     findPending: DelayHandle? = null,
-    counts: object = { findCounts(app.allParas, app.needle) },
+    findRows: object[] = { app.raw ? app.allSegments : app.allParas },
+    counts: object = { findCounts(app.findRows, app.needle, app.raw ? "id" : "para") },
     plan: FindPlace = { findAt(app.counts, app.findCursor) },
     findChanged(v: string) {
         findText = v
@@ -1244,7 +1700,7 @@ App [ appName = "Bram Studio · Workspace", minWidth = 640,
             for (const c of e.changed) {
                 if (c.name == "key") {
                     if (app.needle.length >= 2) {
-                        app.logEvent(({ ev: "find", view: "workspace", q: app.needle,
+                        app.logEvent(({ ev: "find", view: app.raw ? "raw" : "workspace", q: app.needle,
                             n: app.plan.total > 0 ? app.plan.cursor + 1 : 0, of: app.plan.total,
                             row: app.plan.activeRow, key: app.plan.activeKey, occ: app.plan.activeOcc }))
                         }
@@ -1252,7 +1708,7 @@ App [ appName = "Bram Studio · Workspace", minWidth = 640,
                     const k = app.plan.activeRow
                     if (k >= 0) {
                         const pk = app.plan.activeKey
-                        if (pk >= 0 && app.currentPara != pk) app.selectPara(pk, "find")
+                        if (!app.raw && pk >= 0 && app.currentPara != pk) app.selectPara(pk, "find")
                         app.land(k, "find")
                         }
                 }
@@ -1264,7 +1720,7 @@ App [ appName = "Bram Studio · Workspace", minWidth = 640,
 
     landing: Landing? = null,
     landSeq: number = 0,
-    list: Table = { app.body.rightPane.paraList },
+    list: Table = { app.raw ? app.body.rightPane.segList : app.body.rightPane.paraList },
     land(k: number, by: string) { landSeq = landSeq + 1; landing = ({ target: k, by: by }); list.showRow(k) },
     landParaNum(p: number, by: string) {
         const k = allParas.findIndex((x) => x.para == p)
@@ -1282,6 +1738,14 @@ App [ appName = "Bram Studio · Workspace", minWidth = 640,
                 savingOldText = ""
                 }
             }
+        // Samples toggled: the paragraphs came back (as words, or as text), so
+        // the card that was selected is put back where it was.
+        if (samplesHold >= 0) {
+            const h = allParas.findIndex((x) => x.para == samplesHold)
+            samplesHold = -1
+            if (h >= 0) land(h, "samples")
+            }
+        if (raw) { jumped = true; return }
         if (jumped || initPara < 0 || allParas.length == 0) return
         const k = allParas.findIndex((x) => x.para == initPara)
         if (k < 0) return
@@ -1296,7 +1760,7 @@ App [ appName = "Bram Studio · Workspace", minWidth = 640,
 
     sideW: number = 420,
     layout: SimpleLayout [ axis = y ],
-    shell: Shell [ page = "workspace", para = { app.currentPara }, fetchSettings = true ],
+    shell: Shell [ page = { app.raw ? "raw" : "workspace" }, para = { app.tabPara }, fetchSettings = true ],
 
     // Optional top strip for ← Back link or Transcribe button / progress.
     topStrip: View [ width = 100%, padding = [6, 24, 2, 24],
@@ -1390,7 +1854,11 @@ App [ appName = "Bram Studio · Workspace", minWidth = 640,
                 ],
 
             // Second opinion controls.
-            opinionSection: View [ width = 100%, visible = { app.transcribed && (app.transcriptRow?.model ?? "") != "" },
+            // The Raw transcript's one line under the player.
+            rawHint: Text [ width = 100%, fontSize = 13, visible = { app.raw }, textColor = { provided("theme").textMuted },
+                text = "whisper’s segments, with their times: click a time to play from there." ],
+
+            opinionSection: View [ width = 100%, visible = { !app.raw && app.transcribed && (app.transcriptRow?.model ?? "") != "" },
                 layout: WrappingLayout [ spacing = 8, rowSpacing = 6, align = center ],
                 opinionText: Text [ fontSize = 13, textColor = { provided("theme").textMuted },
                     text = { "Transcribed by " + app.transcriptModelClean + (app.hearLine != "" ? " · " + app.hearLine : "") } ],
@@ -1412,7 +1880,7 @@ App [ appName = "Bram Studio · Workspace", minWidth = 640,
                 ],
 
             // Undo / Redo + stats + instructions.
-            editControls: View [ width = 100%, visible = { app.transcribed },
+            editControls: View [ width = 100%, visible = { !app.raw && app.transcribed },
                 layout: SimpleLayout [ axis = y, spacing = 8 ],
                 undoRow: View [ layout: SimpleLayout [ axis = x, spacing = 8, align = center ],
                     undoBtn: OutlinedButton [ label = "Undo", disabled = { !app.canUndo },
@@ -1430,8 +1898,45 @@ App [ appName = "Bram Studio · Workspace", minWidth = 640,
                     visible = { app.undoRedoLine != "" }, text = { app.undoRedoLine } ]
                 ],
 
+            // Samples: the switch (once a paragraph is selected), what it is for,
+            // and while it is on each speaker's tagged time, the how-to, and the
+            // stretches so far with the check's verdicts.
+            samplesSection: View [ width = 100%, visible = { !app.raw && app.transcribed },
+                layout: SimpleLayout [ axis = y, spacing = 8 ],
+                switchRow: View [ width = 100%,
+                    layout: WrappingLayout [ spacing = 6, rowSpacing = 4, align = center ],
+                    samplesSwitch: Switch [ label = "Samples", checked = { app.tagMode },
+                        disabled = { app.currentPara < 0 && !app.tagMode },
+                        tooltipLabel = "Mark a few seconds of each speaker’s voice",
+                        commit(v: boolean) { app.setSamples(v, "switch") }
+                        ],
+                    infoBtn: Control [ width = 22, height = 22, cornerRadius = 4,
+                        accessibilityLabel = "About samples", tooltipLabel = "About samples",
+                        fill = { hovered ? provided("theme").controlHovered : null },
+                        press() { app.samplesInfoOpen = true },
+                        InfoIcon [ x = center, y = center, iconSize = 14, ink = { provided("theme").textMuted } ]
+                        ],
+                    Text [ fontSize = 12, visible = { app.currentPara < 0 && !app.tagMode }, textColor = { provided("theme").textMuted },
+                        text = "First click one of the transcript’s paragraphs, on the right." ]
+                    ],
+                samplesBody: View [ width = 100%, visible = { app.tagMode },
+                    layout: SimpleLayout [ axis = y, spacing = 6 ],
+                    taggedText: Text [ width = 100%, fontSize = 13, textColor = { provided("theme").textMuted }, text = { app.taggedLine } ],
+                    Text [ width = 100%, fontSize = 13, textColor = { provided("theme").textMuted },
+                        text = "Click a word and Shift-click the last one (or drag across them), then pick whose voice it is. Underlined words are samples: hover for whose." ],
+                    Text [ width = 100%, fontSize = 13, visible = { app.samples.loaded && app.stretches.length == 0 }, textColor = { provided("theme").textMuted },
+                        text = "A few clean stretches per person is enough to start. Keep editing; you can add more any time, for instance where the final transcript gets a speaker wrong." ],
+                    samplesDisclosure: Disclosure [ width = 100%, label = { app.sampleSummary }, open <-> app.samplesOpen,
+                        samplesItems: View [ width = 100%, datapath = { app.samples.value },
+                            layout: SimpleLayout [ axis = y, spacing = 4 ],
+                            SampleRow [ datapath = :stretches[], identityKey = :key ]
+                            ]
+                        ]
+                    ]
+                ],
+
             // Collapsible Cuts list.
-            cutsDisclosure: Disclosure [ width = 100%, visible = { app.transcribed },
+            cutsDisclosure: Disclosure [ width = 100%, visible = { !app.raw && app.transcribed },
                 label = { app.cutsSummary }, open <-> app.cutsOpen,
                 cutsItems: View [ width = 100%, datapath = { app.cutList.value },
                     layout: SimpleLayout [ axis = y, spacing = 4 ],
@@ -1449,7 +1954,8 @@ App [ appName = "Bram Studio · Workspace", minWidth = 640,
         rightPane: View [ flexes = true, padding = [8, 24, 8, 12],
             layout: SimpleLayout [ axis = y, spacing = 8 ],
 
-            findBar: FindBar [ visible = { app.transcribed }, placeholder = "Find in paragraphs…",
+            findBar: FindBar [ visible = { app.raw || app.transcribed },
+                placeholder = { app.raw ? "Find in raw transcript…" : "Find in paragraphs…" },
                 matchCount = { app.plan.total }, current = { app.plan.cursor },
                 showCount = { app.findText.trim().length >= 2 },
                 needleChange(v: string) { app.findChanged(v) },
@@ -1457,24 +1963,68 @@ App [ appName = "Bram Studio · Workspace", minWidth = 640,
                 ],
 
             preTransMsg: Text [ width = 100%, fontSize = 14, textColor = { provided("theme").textMuted },
-                visible = { app.transcript.loaded && !app.transcribed },
+                visible = { !app.raw && app.transcript.loaded && !app.transcribed },
                 text = { app.transProgress != null ? "Transcribing… the text appears here when it’s done."
                     : "Not transcribed yet: click Transcribe, and the text to edit appears here." } ],
 
             loadingMsg: Text [ width = 100%, fontSize = 14, textColor = { provided("theme").textMuted },
-                visible = { app.transcribed && !app.paras.loaded && !app.paras.failed },
+                visible = { !app.raw && app.transcribed && !app.paras.loaded && !app.paras.failed },
                 text = "Loading paragraphs…" ],
 
             parasErrorMsg: Text [ width = 100%, fontSize = 14, textColor = { provided("theme").error },
-                visible = { app.transcribed && app.paras.failed },
+                visible = { !app.raw && app.transcribed && app.paras.failed },
                 text = { "Couldn’t load paragraphs (" + app.paras.failure + ")." } ],
 
             // Virtualized paragraph cards; clicking empty space inside the Table deselects.
-            paraList: Table [ width = 100%, flexes = true, visible = { app.transcribed }, selects = "none",
+            paraList: Table [ width = 100%, flexes = true, visible = { !app.raw && app.transcribed }, selects = "none",
                 accessibilityLabel = "Paragraphs",
                 datapath = { app.parasSet.value },
                 onClick() { app.deselectByOutside() },
                 ParaRow [ datapath = :items[], identityKey = :para, virtualize = true ]
+                ],
+
+            // The Raw transcript: whisper's segments, virtualized.
+            segLoadingMsg: Text [ width = 100%, fontSize = 14, textColor = { provided("theme").textMuted },
+                visible = { app.raw && !app.segments.loaded && !app.segments.failed },
+                text = "Loading the raw transcript…" ],
+            segErrorMsg: Text [ width = 100%, fontSize = 14, textColor = { provided("theme").error },
+                visible = { app.raw && app.segments.failed },
+                text = { "Couldn’t load the raw transcript (" + app.segments.failure + ")." } ],
+            // Shown before the segments arrive, so its rows are built into a Table
+            // that already has its width (built hidden, each row measured as wide
+            // as its own children for a round).
+            segList: Table [ width = 100%, flexes = true, visible = { app.raw }, selects = "none",
+                accessibilityLabel = "Raw transcript",
+                datapath = { app.segmentsSet.value },
+                SegmentRow [ datapath = :items[], identityKey = :id, virtualize = true ]
+                ]
+            ]
+        ],
+
+    // ── About samples (the ⓘ by the switch)
+
+    samplesInfo: Dialog [ shown = { app.samplesInfoOpen },
+        commit(open: boolean) { app.samplesInfoOpen = open },
+        title = "Samples",
+        accessibilityLabel = "About samples",
+        body: View [ width = 100%,
+            layout: SimpleLayout [ axis = y, spacing = 10 ],
+            Text [ width = 100%, fontSize = 14,
+                text = "Samples are short stretches of each speaker’s voice. Studio uses them to tell who is talking when it makes the final transcript. The names you pick from come from Settings, under Speakers in this project." ],
+            Text [ width = 100%, fontSize = 14,
+                text = "Turning Samples on shows the text word by word, so a selection covers a range of whole words. Click a word and Shift-click the last one, or drag across them, or double-click one word, then pick whose voice it is." ],
+            Text [ width = 100%, fontSize = 14,
+                text = "It’s especially helpful to isolate a speaker inside a paragraph where two people talk. Whole paragraphs where only one person speaks are useful too." ],
+            Text [ width = 100%, fontSize = 14,
+                text = "Aim for at least 30 seconds of samples for each speaker, chosen from anywhere in the recording. The samples list shows each one’s length." ],
+            Text [ width = 100%, fontSize = 14,
+                text = "You don’t have to finish sampling first. Start with a little of each voice and keep editing; add samples whenever you like, especially where the final transcript gets a speaker wrong." ],
+            Text [ width = 100%, fontSize = 14,
+                text = "You can always clear a sample (its Clear button) or add more, then Remake final transcript on the Final transcript page." ],
+            View [ width = 100%,
+                layout: SimpleLayout [ axis = x ],
+                Spacer [ ],
+                GhostButton [ label = "Close", onClick() { app.samplesInfoOpen = false } ]
                 ]
             ]
         ],

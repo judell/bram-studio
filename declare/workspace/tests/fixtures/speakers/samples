@@ -1,0 +1,18 @@
+{
+  "stretches": [
+    {
+      "key": "6-7-1", "speaker": 1, "name": "David Roberts", "color": "#E5484D",
+      "t0": 2.8, "t1": 3.6, "fromId": 6, "toId": 7, "secs": 0.8, "text": "solar power",
+      "flags": []
+    },
+    {
+      "key": "31-40-2", "speaker": 2, "name": "Jesse Jenkins", "color": "#2F7CF6",
+      "t0": 61.2, "t1": 68.9, "fromId": 31, "toId": 40, "secs": 7.7, "text": "the question is whether the grid can take it at all…",
+      "flags": [
+        {"t0": 65.0, "t1": 66.4, "like": 1, "likeName": "David Roberts", "text": "can take it", "fromId": 36, "toId": 38}
+      ]
+    }
+  ],
+  "checked": true,
+  "checking": false
+}

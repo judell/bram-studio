@@ -192,4 +192,122 @@ export default async ({ drive, expect, page }) => {
   expect(await drive.read("app.currentPara")).toBe(10);
   expect(await drive.read("app.jumped")).toBe(true);
   expect(await drive.read("app.landing")).toBe(null);
+
+  // ── 7. Samples mode: the switch, the words, a stretch for a speaker, the list
+  const sw = "app.body.leftPane.samplesSection.switchRow.samplesSwitch";
+  await drive.click("app.body.rightPane.paraList.0.card.topRow.readWrap");
+  expect(await drive.read("app.currentPara")).toBe(0);
+  expect(await drive.read(sw + ".disabled")).toBe(false);
+  await drive.click(sw);
+  await drive.settleData();
+  await drive.settleMotion();
+  expect(await drive.read("app.tagMode")).toBe(true);
+  await expect.request("GET", /\/transcripts\/paras\?.*words=1/);
+  await expect.request("GET", at("/speakers/samples"));
+  expect(await drive.read("app.currentPara")).toBe(0);
+  expect(await drive.read("app.landing")).toBe(null);
+  await expect.hidden("app.body.rightPane.paraList.0.card.topRow.readWrap");
+  await expect.visible("app.body.rightPane.paraList.0.card.topRow.wordsWrap");
+  await expect.text("app.body.leftPane.samplesSection.samplesBody.taggedText", "Samples: David 1 s · Jesse 8 s");
+  expect(await drive.read("app.sampleSummary")).toBe("2 samples · ⚠ 1 with someone else in them");
+  expect(await drive.read("app.body.leftPane.samplesSection.samplesBody.samplesDisclosure._body.samplesItems.childViews.length")).toBe(2);
+  await expect(page.getByText("Sounds like David Roberts", { exact: false })).toBeVisible();
+
+  // A tagged word is underlined and names its speaker; a stretch is a click and a Shift-click
+  const chips = "app.body.rightPane.paraList.0.card.topRow.wordsWrap.";
+  expect(await drive.read(chips + "5.tagged")).toBe(true);
+  expect(await drive.read(chips + "5.tooltipLabel")).toBe("Sample: David Roberts");
+  expect(await drive.read(chips + "1.tagged")).toBe(false);
+  await drive.click(chips + "1");
+  expect(await drive.read("app.sampleSel")).toEqual({ para: 0, anchor: 2, focus: 2 });
+  await drive.click(chips + "3", { modifiers: ["Shift"] });
+  expect(await drive.read("app.sampleSel")).toEqual({ para: 0, anchor: 2, focus: 4 });
+  expect(await drive.read(chips + "2.inSel")).toBe(true);
+  expect(await drive.read(chips + "4.inSel")).toBe(false);
+  await expect.visible("app.body.rightPane.paraList.0.card.sampleForRow");
+  await expect.request("POST", at("/podcast/log"), { body: { ev: "select", para: 0, from: 2, to: 4 } });
+
+  // Play selection: just the stretch, by the marks (from "everyone" to the word after "to").
+  // (Section 3's save is still "in flight" on the fixture, since its paragraph never changes.)
+  await drive.set("app", "savingPara", -1);
+  await drive.set("app", "savingOldText", "");
+  await expect(page.getByRole("button", { name: "Play selection", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Play selection", exact: true }).click();
+  await drive.settleData();
+  expect(await drive.read("app.videoCmd")).toEqual({ para: 0, play: true, from: 0.5, to: 2.2 });
+  await drive.set("app", "videoCmd", null);
+
+  // A drag from one word across the next extends the stretch while it is over them
+  await drive.press(chips + "1");
+  await drive.moveBy(40, 0);
+  await drive.moveBy(40, 0);
+  await drive.release();
+  expect(await drive.read("app.sampleDrag")).toBe(false);
+  const dragged = await drive.read("app.sampleSel");
+  expect(dragged.anchor).toBe(2);
+  expect(dragged.focus).toBeGreaterThan(2);
+
+  // Whose voice: the speaker's button tags the stretch, and the row goes
+  await drive.click(chips + "1");
+  await drive.click(chips + "3", { modifiers: ["Shift"] });
+  await page.getByRole("button", { name: "Jesse Jenkins", exact: true }).click();
+  await drive.settleData();
+  await expect.request("POST", at("/words/speaker"), { body: { source: "electrotech-infotech.mp3", from_id: 2, to_id: 4, speaker_id: 2 } });
+  expect(await drive.read("app.sampleSel")).toBe(null);
+  await expect.hidden("app.body.rightPane.paraList.0.card.sampleForRow");
+
+  // Clear a sample from the list; a flagged part has its own Clear
+  await page.getByRole("button", { name: "Clear", exact: true }).first().click();
+  await drive.settleData();
+  await expect.request("POST", at("/words/speaker"), { body: { from_id: 6, to_id: 7, speaker_id: null } });
+
+  // Back to editing from the card; the selected card is held
+  await drive.click("app.body.rightPane.paraList.0.card.actionRow.editTextBtn");
+  await drive.settleData();
+  await drive.settleMotion();
+  expect(await drive.read("app.tagMode")).toBe(false);
+  expect(await drive.read("app.currentPara")).toBe(0);
+  await expect.visible("app.body.rightPane.paraList.0.card.topRow.readWrap");
+  await expect.request("POST", at("/podcast/log"), { body: { ev: "samples-off", by: "card", para: 0 } });
+
+  // ── 8. The Raw transcript (?view=raw): segments, Find, play from a time, the arrival
+  await drive.call("app", "deselectByOutside");
+  await drive.set("app", "jumped", false);
+  await drive.set("app", "initPara", 0);
+  await drive.set("app", "view", "raw");
+  await drive.settleData();
+  await drive.settleMotion();
+  expect(await drive.read("app.raw")).toBe(true);
+  expect(await drive.read("app.shell.page")).toBe("raw");
+  await expect.hidden("app.body.rightPane.paraList");
+  await expect.visible("app.body.rightPane.segList");
+  await expect.hidden("app.body.leftPane.editControls");
+  await expect.visible("app.body.leftPane.rawHint");
+  expect((await drive.read("app.allSegments")).length).toBe(8);
+  expect(await drive.read("app.rawPlace")).toBe(1);
+  expect(await drive.read("app.landing")).toBe(null);
+  await expect.request("POST", at("/podcast/log"), { body: { ev: "raw-place", para: 0, segment: 1 } });
+  await expect.text("app.body.rightPane.segList.3.line", "Jesse Jenkins");
+  expect(await drive.read("app.body.rightPane.segList.3.line.width")).toBeGreaterThan(400);
+  expect(await drive.read("app.body.rightPane.segList.3.line.2.width")).toBeGreaterThan(200);
+
+  // Find over the segments
+  await drive.click("app.body.rightPane.findBar.field");
+  await drive.type("solar");
+  await drive.wait(250);
+  await expect.text("app.body.rightPane.findBar.count", "1 / 3");
+  await drive.click("app.body.rightPane.findBar.lastBtn");
+  await drive.settleMotion();
+  await expect.text("app.body.rightPane.findBar.count", "3 / 3");
+  expect((await drive.read("app.plan")).activeKey).toBe(5);
+  expect(await drive.read("app.landing")).toBe(null);
+  await expect.request("POST", at("/podcast/log"), { body: { ev: "find", view: "raw", q: "solar", key: 5 } });
+  await drive.click("app.body.rightPane.findBar.clearBtn");
+  await drive.wait(250);
+
+  // A time plays the original recording from there; the segment playing is the place
+  await drive.click("app.body.rightPane.segList.2.line.timeBtn");
+  await drive.settleData();
+  await expect.request("POST", at("/podcast/log"), { body: { ev: "raw-play", t: 9.8 } });
+  expect(await drive.read("app.rawPlace")).toBe(1);
 };
