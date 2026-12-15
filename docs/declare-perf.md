@@ -71,6 +71,87 @@ Scenario: boot, open the project picker, choose the other project.
 199 turns, 2,078 rule runs; three rules under a millisecond each re-ran for
 nothing. 37 views built but hidden (the toast's 8, icon slots, the tab rules).
 
+### The interactions, in three setups
+
+Why the Declare page feels far faster than the arrival figures say (Jon,
+2026-12-14: "subjectively the difference is huge, the XMLUI version now feels
+almost unusable by comparison, and 702 → 407 ms on arrival doesn't tell that
+story"): each interaction measured in the XMLUI page, in Declare with every
+chip live, and in Declare virtualized, all on the Volts project (160 turns,
+15,900 words, 69 notes) and the fork at `33d220f0`.
+
+How. Declare: `declare/final/tests/interactions.mjs` under `declare-verify
+--assert` with the page's fixtures, each action in its own `drive.profile`,
+`--native`; "unvirtualized" is a scratch copy of `declare/` with
+`virtualize = false` on the `TurnRow` (the checked-in program virtualizes).
+The listen page's playback: `declare/tests/ticks.mjs`, the words from the
+live server, `app.head` written 180 times at 1/60 s as `advance()` writes
+it. XMLUI: the live page in headless Chrome for Testing at 1280 × 800
+(`puppeteer-core`), each action's cost read as the main thread's long tasks
+(`PerformanceObserver`, `longtask`) from the action until the thread had
+been quiet 800 ms, with `Performance.getMetrics` deltas beside them; no
+sampling, since the sampler slowed the page about four times and the
+minified bundle names nothing. Declare's figure is Declare's own time in the
+action's turn; XMLUI's is the long-task sum. Both are the time the page could
+not answer a person. Measured 2026-12-14, 20:3x–21:1x; the machine was
+otherwise quiet.
+
+| action | XMLUI | Declare, every chip live | Declare, virtualized |
+|---|---|---|---|
+| arrival | first words at 2.8 s after navigation, the main thread busy until 6.6 s (6.0 s in 12 long tasks) | 1.8–2.5 s, one turn (above) | 407 ms, the page quiet at about 1 s |
+| select a word (a click) | 174 ms: one long task of 129 ms, the selection visible after 182 ms | 88 ms Declare + 34 ms paint: 16,399 rule runs, `WordChip.picked` ×15,900 | 12.6 ms + 7 ms paint: 1,916 runs, `WordChip.picked` ×1,701 |
+| Shift-extend | 3 ms once, 115 ms once (the browser's selection grew; whether the page re-reported it is unverified) | 74 ms: 16,080 runs | 2.3 ms: 1,117 runs |
+| a word in another turn | 126 ms, one long task | 62 ms: 16,280 runs | 6.5 ms: 1,322 runs |
+| open a note | 50 ms (104 ms right after an add) | 35 ms the turn; 667 ms over the dialog's 113 motion turns, each repainting the chips beneath the scrim | 9.7 ms the turn; 63 ms over the same 113 turns |
+| a note added (the agent's `POST /notes/add`; the page refetches once) | **30–38 s**: 44 long tasks of about a second each, the dialog usable after 1.7 s and the page after 38 | 50 ms: `Dataset.contents` ×160, every row's items re-derived | 3.0 ms: 28 runs |
+| edit and save | **10 s**: 12–13 long tasks, visible after 7.2–7.8 s | 514 ms over 54 turns | 32 ms over 54 turns |
+| delete | **8–33 s**: 10–37 long tasks, the dialog gone after 4.8–25 s | 957 ms over 164 turns, the dialog's motion again | 74 ms over 164 turns |
+| a selection after those storms | 172 ms, as before them | — | — |
+| a provisional step | 930 ms: 5 long tasks, 2,837 DOM nodes added | 74 ms: 811 runs, the rows already built | 33 ms: 4,144 runs, 470 views built for the landed rows |
+| playback, 3 s (the Workspace's card Play there; the listen page's ticks here) | 70 ms in one long task while playing, 120 ms in two on Pause | — | 489 ms over 360 turns of 1/60 s ticks, half of them the shell's hidden progress bar's sweep |
+| playback, a tick crossing a word | not separable | — | 10.8 ms on the listen page: `TextLabel.$style` ×1,305 re-ran for nothing, `WordChip.on` ×1,313 |
+| playback, a tick inside a word | not separable | — | 1.0 ms median |
+| the page left alone, 5 s | no long tasks | — | — |
+
+What the numbers say. Once the XMLUI page has settled, Declare's actions
+cost a tenth to a thirtieth of XMLUI's (174 → 13, 126 → 7, 50 → 10,
+930 → 33 ms). The "unusable" feel is the first 6.6 s: XMLUI's arrival pins
+the main thread in a dozen long tasks, and a selection clicked 2.5 s after
+the page opened, while that work still ran, took 4.8–7.4 s to return in the
+first runs; Declare's page is quiet at one second. Virtualization's share:
+each chip's `picked` runs once per live chip per selection, so every chip
+live costs 7× the virtualized figure on a selection (16,399 runs against
+1,916), and the dialog's motion ten times (the scrim repaints what is
+beneath it). The listen page's paragraphs virtualize too, so 1,313 of
+15,900 chips are live under playback; the word-crossing tick's cost is
+`TextLabel.$style` on every live label, none of them changing.
+
+The notes. On the XMLUI page a note's arrival is the one thing that is
+unusable: after `POST /notes/add` the page refetched `/notes` once and then
+re-rendered 44 times at about a second each, 38 s with the main thread
+pinned (30 s in an earlier run); after an edit's save 12–13 such tasks,
+10 s; after a delete 10–37, 8–33 s. The requests on the wire were one
+`GET /notes`, then `POST /query` and `GET /sources`, so the storm is the
+page's own re-rendering, not the server's. Once it ends the page is itself
+again (a selection 172 ms, an existing note's dialog 52 ms). The three
+measurements used a throwaway provisional note on turn 0's words 3–5,
+added by the API as the agent adds one, edited and deleted through the
+dialog; it is gone. The repo's traces recorded the same shape before
+`789760f` ("8,000 components re-rendered eight times per Accept"); which
+state change drives this round is for an Inspector trace (Settings' trace
+capture) to say, since the minified bundle names no function. Declare's
+page takes the same arrival in 3 ms virtualized, 50 ms with every chip
+live.
+
+Playback is not where the pages differ: the Workspace's player (the Final
+transcript page has none on either side, 2026-11-14: "don't need video on
+this page") cost one 70 ms long task in three seconds of play and 120 ms on
+Pause, while the listen page's 60 Hz ticks cost 489 ms in three seconds,
+half of that the shell's hidden progress bar sweeping. Reports: the
+session's scratchpad `interactions/out/`; the scenarios reproduce the
+Declare side, and `interactions/xmlui-notes-playback.mjs` there the XMLUI
+side.
+
 ## Opportunities taken
 
 - **Precompiled bundles** checked by a hash over every source file, so a
