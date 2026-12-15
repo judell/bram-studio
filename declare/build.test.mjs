@@ -59,6 +59,11 @@ for (const page of ["index.html", "final/index.html"]) {
   check(page + "'s parseStamp reads the build's stamp", JSON.stringify(pageParse(first)) === JSON.stringify(stamp));
   check(page + "'s parseStamp refuses the old form", pageParse("// declare-source-sha256 " + expected) === null);
   check(page + " fetches what the stamp names", /stamp\.paths\.map\(\(p\) => fetch\(p\)\)/.test(html));
+  // Bundle-only (2026-12-14): no page imports Declare's Pages-site boot or
+  // compiles its source in the browser, so nothing is fetched from outside.
+  const code = html.replace(/<!--[\s\S]*?-->/g, "");
+  check(page + " names no boot bundle outside the repo", !/declare-boot\.js|davidtemkin\.github\.io/.test(code));
+  check(page + " has no ?source fallback", !/has\("source"\)/.test(code));
 }
 
 console.log(failed === 0 ? "all checks passed" : failed + " check(s) failed");

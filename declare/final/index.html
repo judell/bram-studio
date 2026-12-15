@@ -33,9 +33,11 @@
      file the build read (app.declare, then what its include lines bring in, such as
      ../shell.declare), concatenated in order, then those files' paths relative to this
      page. The page fetches them, hashes them the same way, and imports the bundle only
-     on a match; otherwise, and with ?source on the address, it boots the source through
-     the boot bundle on Declare's own Pages site. parseStamp is build.mjs's, checked by
-     build.test.mjs. app.declare's first line says which release it is written for (0.8.0). -->
+     on a match. Bundle-only, as ../index.html says: no compiler in the browser, nothing
+     fetched from outside 127.0.0.1, and a build missing or behind its source is a build
+     error the page names (the Pages-site fallback went on 2026-12-14). parseStamp is
+     build.mjs's, checked by build.test.mjs. app.declare's first line says which release
+     it is written for (0.8.0). -->
 <script type="module">
   const loading = document.getElementById("loading");
   function parseStamp(line) {
@@ -45,7 +47,6 @@
     return { hash: parts[0], paths: parts.slice(1) };
   }
   async function builtBundle() {
-    if (new URLSearchParams(location.search).has("source")) return null;
     const bundle = await fetch("../dist/final.js");
     if (!bundle.ok) return null;
     const stamp = parseStamp((await bundle.text()).split("\n", 1)[0]);
@@ -60,16 +61,14 @@
     return hash === stamp.hash ? "../dist/final.js" : null;
   }
   try {
-    let engine = null;
-    try { engine = await builtBundle(); } catch (e) { engine = null; }
-    const { default: boot } = await import(engine || "https://davidtemkin.github.io/declarelang/bundles/declare-boot.js");
+    const engine = await builtBundle();
+    if (engine === null) throw new Error("dist/final.js is missing or behind its source");
+    const { default: boot } = await import(engine);
     await boot({ main: "./app.declare" });
     loading.remove();
   } catch (error) {
-    // The Pages-site compiler can't resolve this program's `include` across
-    // origins (DECLARE5002), so a bundle behind its source fails here rather
-    // than compiling: the fix is a rebuild, not the network.
-    loading.textContent = "The Final transcript couldn’t start. If its build is behind its source, run `node declare/build.mjs` from the repo root and reload; otherwise check your connection.";
+    // Bundle-only: a build behind its source is a build error, not a network one.
+    loading.textContent = "The Final transcript couldn’t start: its build is missing or behind its source. Run `node declare/build.mjs` from the repo root and reload.";
     console.error(error);
   }
 </script>
