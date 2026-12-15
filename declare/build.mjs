@@ -11,8 +11,8 @@
 // compiler's own dependency closure lists them), concatenated in that order,
 // then the files' paths relative to the page's directory, as the page must
 // fetch them. A page (index.html) fetches those files, hashes them the same
-// way, and imports the bundle only on a match; otherwise it compiles the
-// source in the browser, so a stale dist/ is harmless until this is run again.
+// way, and imports the bundle only on a match; otherwise it refuses or
+// reports a stale bundle.
 // A stamp with no paths (the form before includes) is stale by definition.
 // Bram's static server doesn't serve a dotfile, so the stamp rides in the
 // bundle rather than a .local manifest.
