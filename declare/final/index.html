@@ -29,21 +29,35 @@
   })();
 </script>
 <!-- The engine, as ../index.html chooses it: `node declare/build.mjs` precompiles this
-     program to ../dist/final.js, whose first line names the source's sha256, and the
-     page imports that bundle only when the hash matches app.declare as served; otherwise,
-     and with ?source on the address, it boots the source through the boot bundle on
-     Declare's own Pages site. app.declare's first line says which release it is written
-     for (0.8.0). -->
+     program to ../dist/final.js, whose first line is a stamp: the sha256 of every source
+     file the build read (app.declare, then what its include lines bring in, such as
+     ../shell.declare), concatenated in order, then those files' paths relative to this
+     page. The page fetches them, hashes them the same way, and imports the bundle only
+     on a match; otherwise, and with ?source on the address, it boots the source through
+     the boot bundle on Declare's own Pages site. parseStamp is build.mjs's, checked by
+     build.test.mjs. app.declare's first line says which release it is written for (0.8.0). -->
 <script type="module">
   const loading = document.getElementById("loading");
+  function parseStamp(line) {
+    if (typeof line !== "string" || !line.startsWith("// declare-source-sha256 ")) return null;
+    const parts = line.slice(25).trim().split(/\s+/);
+    if (parts.length < 2 || !/^[0-9a-f]{64}$/.test(parts[0])) return null;
+    return { hash: parts[0], paths: parts.slice(1) };
+  }
   async function builtBundle() {
     if (new URLSearchParams(location.search).has("source")) return null;
-    const [bundle, source] = await Promise.all([fetch("../dist/final.js"), fetch("./app.declare")]);
-    if (!bundle.ok || !source.ok) return null;
-    const first = (await bundle.text()).split("\n", 1)[0];
-    const bytes = new TextEncoder().encode(await source.text());
+    const bundle = await fetch("../dist/final.js");
+    if (!bundle.ok) return null;
+    const stamp = parseStamp((await bundle.text()).split("\n", 1)[0]);
+    if (stamp === null) return null;
+    const sources = await Promise.all(stamp.paths.map((p) => fetch(p)));
+    if (sources.some((r) => !r.ok)) return null;
+    const parts = await Promise.all(sources.map((r) => r.arrayBuffer()));
+    const bytes = new Uint8Array(parts.reduce((n, b) => n + b.byteLength, 0));
+    let at = 0;
+    for (const b of parts) { bytes.set(new Uint8Array(b), at); at += b.byteLength; }
     const hash = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), (b) => b.toString(16).padStart(2, "0")).join("");
-    return first === "// declare-source-sha256 " + hash ? "../dist/final.js" : null;
+    return hash === stamp.hash ? "../dist/final.js" : null;
   }
   try {
     let engine = null;
@@ -52,7 +66,10 @@
     await boot({ main: "./app.declare" });
     loading.remove();
   } catch (error) {
-    loading.textContent = "The Final transcript couldn’t start. Check your connection and reload the page.";
+    // The Pages-site compiler can't resolve this program's `include` across
+    // origins (DECLARE5002), so a bundle behind its source fails here rather
+    // than compiling: the fix is a rebuild, not the network.
+    loading.textContent = "The Final transcript couldn’t start. If its build is behind its source, run `node declare/build.mjs` from the repo root and reload; otherwise check your connection.";
     console.error(error);
   }
 </script>

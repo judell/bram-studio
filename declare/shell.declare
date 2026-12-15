@@ -1,0 +1,255 @@
+/*
+# Bram Studio on Declare — the shell
+
+Studio's header and its row of page tabs, as `Main.xmlui` draws them (its
+`AppHeader` and `NavPanel`, lines 716–790), so a Declare page reads as a
+Studio page. Each program includes this file and places `Shell [ page = … ]`
+as the first child of its tree; `page` names the current tab (`"listen"` or
+`"final"`).
+
+The shell is self-contained: it fetches `GET /projects` itself and holds the
+open-project mechanism (choose a project in the picker and the server starts
+over on it), so a program that wears it has one fetch of the project list, and
+reads the open project from the shell (`app.shell.project`). Every name here
+is prefixed `Shell`, since `include` merges declarations into one program.
+
+What is here, in order:
+
+- **Helpers** — the server's address (`window.STUDIO_API`, set by the page
+  before boot) and Ask assistant's call into Bram's doorway.
+- **The shape of the data** — `ShellProject`, `ShellProjects`.
+- **The parts** — `ShellTab` (one tab), `ShellCog` (the settings icon).
+- **`Shell`** — the records, the open mechanism, Ask assistant, then the
+  header row and the tab row.
+
+Links: a tab whose page is still XMLUI links to its route at `/` (Bram serves
+the app at `/raw`, `/final-video`, `/manage`); **Final transcript** and
+**Listen** link to the Declare pages. Every link is a root-relative path, never
+an address built from the page's origin: inside Bram's pane the origin is
+`bramapp://localhost`, and Declare follows only http, https, mailto and
+relative references (runtime `allowedRef`), so an origin-built tab was a dead
+click there (2026-12-14, "tabs are not switching"). A relative path resolves
+on both origins. **New project** links to `/`, where its dialog lives: the
+dialog stays XMLUI for now.
+*/
+
+// ── Helpers ─────────────────────────────────────────────────────────────────
+
+script [ host = browser ] {
+    // The page (declare/index.html) read studio-port.json before booting and
+    // set window.STUDIO_API. Unset — a check harness booting the program with
+    // no page of Studio's — the address is the program's own directory, so a
+    // run with `--fixtures` answers from files and nothing reaches a server.
+    function shellApi(): string {
+        const w = window as any
+        return typeof w.STUDIO_API == "string" && w.STUDIO_API != "" ? w.STUDIO_API : "."
+    }
+
+    // Ask assistant (Main.xmlui's studioSay, in Studio's index.html): Bram
+    // shows a repo-declared message in the assistant's voice, bringing its
+    // pane back; nothing is sent. BramDoorway.say is a promise, so the outcome
+    // is recorded on window and the Shell reads it from a Time until it isn't
+    // pending: pending, ok, copied (Bram didn't answer; the opener is on the
+    // clipboard), or failed (the clipboard refused too).
+    function shellSay(name: string, fallback: string): void {
+        const w = window as any
+        w.__shellSayOutcome = "pending"
+        w.__shellSayReason = ""
+        const copy = (reason: string) => {
+            w.__shellSayReason = reason
+            try {
+                window.navigator.clipboard.writeText(fallback).then(
+                    () => { w.__shellSayOutcome = "copied" },
+                    () => { w.__shellSayOutcome = "failed" })
+            } catch (e) { w.__shellSayOutcome = "failed" }
+        }
+        try {
+            if (!w.BramDoorway || !w.BramDoorway.say) { copy("no-say"); return }
+            w.BramDoorway.say(name).then(
+                () => { w.__shellSayOutcome = "ok" },
+                (e: any) => { copy((e && e.reason) || "error") })
+        } catch (e) { copy("error") }
+    }
+    function shellSayOutcome(): string { return String((window as any).__shellSayOutcome ?? "") }
+    function shellSayReason(): string { return String((window as any).__shellSayReason ?? "") }
+    }
+
+// ── The shape of the data ───────────────────────────────────────────────────
+
+// A project as GET /projects lists it: its genre decides which tabs show,
+// its sources whether the final is audio alone.
+
+schema ShellProject [ slug: string, name: string, genre?: string, sources[]: string ]
+schema ShellProjects [ open?: string, projects[]: ShellProject ]
+
+
+// ── The parts ───────────────────────────────────────────────────────────────
+
+// One tab in the row under the header. A view with a `link` is a real link
+// (a tab stop, ⌘-click, copy-link, and "link" to a screen reader), as the
+// XMLUI NavLink is; the current page's tab is in the accent, with the accent
+// rule under it, as XMLUI marks the active link.
+
+class ShellTab [ height = 40, padding = [0, 10, 0, 10],
+    label: string = "",
+    href: string = "",
+    here: boolean = false,
+    link = { href },
+    accessibilityLabel = { label },
+    fill = { hovered ? provided("theme").controlHovered : null },
+    cornerRadius = 4,
+    TextLabel [ fontSize = 14, fontWeight = { classroot.here ? "semibold" : "medium" }, wrap = false,
+        textColor = { classroot.here ? provided("theme").accent : provided("theme").text },
+        text = { classroot.label } ],
+    rule: View [ ignoreLayout = true, x = 10, y = { parent.height - 2 }, width = { parent.width - 20 }, height = 2,
+        visible = { classroot.here }, fill = { provided("theme").accent } ]
+    ]
+
+
+// The settings cog, drawn: eight teeth around a ring, on the library's
+// 16-unit grid.
+
+class ShellCog extends Icon [
+    draw(d: DrawContext) {
+        d.scale(unit, unit)
+        d.strokeStyle = ink
+        d.lineWidth = weight / unit
+        d.lineCap = "round"
+        d.beginPath()
+        d.arc(8, 8, 2.6, 0, 6.3)
+        d.stroke()
+        d.beginPath()
+        d.arc(8, 8, 5, 0, 6.3)
+        d.stroke()
+        d.beginPath()
+        for (let i = 0; i < 8; i = i + 1) {
+            const a = i * Math.PI / 4
+            d.moveTo(8 + 5 * Math.cos(a), 8 + 5 * Math.sin(a))
+            d.lineTo(8 + 7 * Math.cos(a), 8 + 7 * Math.sin(a))
+        }
+        d.stroke()
+        }
+    ]
+
+
+// ── The shell ───────────────────────────────────────────────────────────────
+
+class Shell [ width = 100%,
+    page: string = "",
+    api: string = { shellApi() },
+
+    // ── the records: the project list, fetched once; everything derives.
+
+    projects: DataSource [ url = { classroot.api + "/projects" }, autoFetch = true, schema = ShellProjects ],
+    openSlug: string = { classroot.projects.value?.open ?? "" },
+    project: ShellProject? = { (classroot.projects.value?.projects ?? []).find((p) => p.slug == classroot.openSlug) ?? null },
+    genre: string = { classroot.project?.genre ?? "" },
+    podcast: boolean = { classroot.genre == "podcast" },
+    sources: string[] = { classroot.project?.sources ?? [] },
+    allAudio: boolean = { classroot.sources.length > 0 && classroot.sources.every((s) => s.toLowerCase().endsWith(".mp3")) },
+    projectLabel: string = { classroot.project == null ? "Open a project"
+        : classroot.project.name + (classroot.genre != "" ? " · " + classroot.genre : "") },
+    pickerLabel: string = { classroot.awaiting ? "Opening…" : classroot.projectLabel },
+
+    // ── opening another project. The server starts over on it, so the shell
+    //    asks for the project list again until it names the new one.
+
+    target: string = "",
+    awaiting: boolean = false,
+    opening: DataSource [ url = { classroot.api + "/projects/open" }, method = "POST",
+        body = { { slug: classroot.target } },
+        onLoad() { classroot.awaiting = true }
+        ],
+    watch: Time [ tick = 1500, running = { classroot.awaiting },
+        onTick() { classroot.projects.fetch() }
+        ],
+    trackChanges = ["openSlug"],
+    onChange() { if (openSlug == target) awaiting = false },
+    open(slug: string) { if (slug == openSlug) return; target = slug; opening.fetch() },
+    projectMenu: Menu [
+        items = { (classroot.projects.value?.projects ?? []).map((p) => ({ id: p.slug,
+            label: p.name + ((p.genre ?? "") != "" ? " · " + p.genre : ""), group: "project", checked: p.slug == classroot.openSlug })) },
+        picked(id: string) { classroot.open(id) }
+        ],
+
+    // ── Ask assistant. The Time reads the recorded outcome while one is
+    //    pending; Bram coming forward is the feedback, and each ask is logged
+    //    as the XMLUI header logs it (podcast-page: ask-say).
+
+    asking: boolean = false,
+    askTick: Time [ tick = 300, running = { classroot.asking },
+        onTick() {
+            const o = shellSayOutcome()
+            if (o == "pending") return
+            classroot.asking = false
+            if (o == "copied") classroot.toast.say("Bram didn't answer. A question opener is on your clipboard: paste it into Bram.")
+            else if (o != "ok") classroot.toast.say("Bram didn't answer, and the clipboard refused too.")
+            classroot.logEvent(({ ev: "ask-say", outcome: o, reason: shellSayReason() }))
+            }
+        ],
+    ask() { shellSay("ask", "Question about Bram Studio: "); asking = true },
+    logBody: object = { {} },
+    log: DataSource [ url = { classroot.api + "/podcast/log" }, method = "POST", body = { classroot.logBody } ],
+    logEvent(b: object) { logBody = b; log.fetch() },
+    toast: Toast [ ],
+
+    // ── the header: the title, the project picker, Ask assistant, New
+    //    project, Settings; then the project's pages as a row of tabs.
+
+    layout: SimpleLayout [ axis = y ],
+    header: View [ width = 100%, height = 56, padding = [0, 16, 0, 16], accessibilityRole = banner,
+        fill = { provided("theme").surface },
+        stroke = { [null, null, Stroke(1, provided("theme").line), null] },
+        layout: SimpleLayout [ axis = x, spacing = 10, align = center ],
+        title: Text [ fontSize = 20, fontWeight = semibold, wrap = false, text = "Bram Studio",
+            link = "/", textColor = { provided("theme").text } ],
+
+        // The open project, as a picker on every page, each labelled with its
+        // genre: choosing one opens it. Beside Bram's agent pane the header is
+        // narrow, so the picker gives way: up to 260, down to 120.
+
+        picker: Button [ height = 32, flexes = true, minWidth = 120, maxWidth = 260,
+            visible = { classroot.projects.loaded }, disabled = { classroot.awaiting },
+            accessibilityLabel = "Open project",
+            label = { classroot.pickerLabel }, menu = { classroot.projectMenu } ],
+        busy: ProgressBar [ width = 72, indeterminate = true, visible = { classroot.awaiting },
+            accessibilityLabel = "Opening the project" ],
+        Spacer [ ],
+        askBtn: Button [ height = 32, label = "Ask assistant", disabled = { classroot.asking },
+            onClick() { classroot.ask() }
+            ],
+        newBtn: Button [ height = 32, label = "New project", disabled = { classroot.awaiting },
+            onClick() { app.openURL("/") }
+            ],
+        settings: Button [ height = 32, padH = 7, iconLeft = "ShellCog", accessibilityLabel = "Settings",
+            tooltipLabel = "Settings",
+            onClick() { app.openURL("/settings") }
+            ]
+        ],
+
+    // A project's steps, as a row under the header. A podcast: the Workspace,
+    // the raw transcript, what the edit makes (the final video and the final
+    // transcript), Listen, and Manage. A screencast: the Workspace, Exports,
+    // Manage. Shown once the list has loaded and a project is open, as the
+    // XMLUI NavPanel is.
+
+    nav: View [ width = 100%, height = 40, padding = [0, 10, 0, 10], accessibilityRole = navigation,
+        accessibilityLabel = "Pages",
+        visible = { classroot.projects.loaded && classroot.openSlug != "" },
+        fill = { provided("theme").surface },
+        stroke = { [null, null, Stroke(1, provided("theme").line), null] },
+        layout: SimpleLayout [ axis = x, spacing = 2, align = center ],
+        ShellTab [ label = "Workspace", href = "/", here = { classroot.page == "workspace" } ],
+        ShellTab [ label = "Raw transcript", visible = { classroot.podcast },
+            href = "/raw", here = { classroot.page == "raw" } ],
+        ShellTab [ label = { classroot.allAudio ? "Final audio" : "Final video" }, visible = { classroot.podcast },
+            href = "/final-video", here = { classroot.page == "final-video" } ],
+        ShellTab [ label = "Final transcript", visible = { classroot.podcast },
+            href = "/declare/final/", here = { classroot.page == "final" } ],
+        ShellTab [ label = "Listen", visible = { classroot.podcast },
+            href = "/declare/", here = { classroot.page == "listen" } ],
+        ShellTab [ label = "Exports", visible = { !classroot.podcast },
+            href = "/exports", here = { classroot.page == "exports" } ],
+        ShellTab [ label = "Manage", href = "/manage", here = { classroot.page == "manage" } ]
+        ]
+    ]

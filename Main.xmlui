@@ -778,14 +778,25 @@
          alone, and the page says so too (podcast-mp3-sources). -->
     <NavLink when="{projects.value.genre === 'podcast'}" to="/final-video"
       label="{(projects.value.sources || []).length > 0 &amp;&amp; (projects.value.sources || []).every((s) => s.toLowerCase().endsWith('.mp3')) ? 'Final audio' : 'Final video'}" />
+    <!-- Final transcript: the Declare page (declare/final/index.html), the
+         same page as /final-transcript delivered by Declare
+         (declare-final-is-the-page). The click leaves this app's router by
+         assigning the address itself: a NavLink `to` built from the
+         window's origin is a plain router path inside Bram's window, where
+         the app is served at bramapp://localhost/__project/, so the router
+         found no page and fell back to the Workspace (2026-12-14). A
+         root-relative path resolves on both origins. ?para= carries the
+         Workspace's selected paragraph as before. The XMLUI page stays at
+         /final-transcript by address until it is retired. -->
     <NavLink when="{projects.value.genre === 'podcast'}" label="Final transcript"
-      to="{workspacePara !== null &amp;&amp; workspacePara !== undefined ? '/final-transcript?para=' + workspacePara : '/final-transcript'}" />
+      onClick="window.location.assign('/declare/final/' + (workspacePara !== null &amp;&amp; workspacePara !== undefined ? '?para=' + workspacePara : ''))" />
     <!-- Listen: the Declare page (declare/index.html), served by Bram beside
-         this app, plays the open podcast by its words. An absolute address
-         with target _self leaves this app's router for that page, in the
-         same window (declare-door-and-precompile). -->
-    <NavLink when="{projects.value.genre === 'podcast'}" label="Listen" target="_self"
-      to="{window.location.origin + '/declare/'}" />
+         this app, plays the open podcast by its words, with the edit's cuts
+         skipped by the player itself (declare-door-and-precompile,
+         declare-play-as-edited). The click assigns the address, for the
+         reason the Final transcript link gives above. -->
+    <NavLink when="{projects.value.genre === 'podcast'}" label="Listen"
+      onClick="window.location.assign('/declare/')" />
     <!-- Exports, a screencast's (exports-tab-in-nav): it was reachable only
          from a link in Settings, so it read as no page at all. -->
     <NavLink when="{projects.value.genre !== 'podcast'}" label="Exports" to="/exports" />
