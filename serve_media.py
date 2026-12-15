@@ -8725,6 +8725,12 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 if missing:
                     return self.send_json(200, {**settings, "defaultSafekeeping": loc, "missing": True})
             settings["defaultSafekeeping"] = loc
+        if "finalTranscript" in body:
+            # Which Final transcript the nav tab opens (declare-final-feature-flag):
+            # "xmlui" or "declare"; unset means "declare".
+            if body["finalTranscript"] not in ("xmlui", "declare"):
+                return self.send_json(400, {"error": "finalTranscript must be xmlui or declare"})
+            settings["finalTranscript"] = body["finalTranscript"]
         before = podcast_settings()
         if isinstance(body.get("podcast"), dict):
             podcast = dict(settings.get("podcast", {}))

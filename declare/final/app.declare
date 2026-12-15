@@ -44,9 +44,9 @@ Perf, by design rather than by callback (what main's traces measured):
 
 - **An Accept changes one note record**, and only the chips whose record
   changed repaint: the XMLUI List re-rendered 8,000 components eight times
-  per Accept before `transcript-lists-own-their-scroll`. (The rows are not
-  virtualized for now: Declare 0.8.0's runtime throws when a virtualized row
-  holding replicated children is recycled across a long jump; see the Table.)
+  per Accept before `transcript-lists-own-their-scroll`. The rows virtualize
+  since the fork's fix of 2026-12-14 (declarelang `ace1bf5b`: a recycled row
+  across a long jump, and `Table.showRow` on a virtualized table); see the Table.
 - **A word's note and its find marks are derived once per row** (`wordNotes`,
   `marks`), read by each chip through `provided(…)`; nothing runs per word
   per callback. The notes are sorted once (`placed`), and a row finds the
@@ -505,11 +505,11 @@ class WordChip extends RowChip [ padding = [0, 1, 0, 1], cornerRadius = 3,
     accessibilityPressed = { picked },
     fill = { app.chipFill(classroot.picked, classroot.m, classroot.noted, classroot.prov, classroot.nid) },
 
-    // The Shift test lives in app.shiftHeld(): a body naming Keyboard.isDown
-    // beside classroot or parent is handed them as null (Declare 0.8.0; the
-    // repro is in the Handoff).
+    // Shift extends the selection. Naming Keyboard.isDown beside classroot
+    // in a body handed classroot as null before the fork's fix of 2026-12-14
+    // (declarelang `c1098d45`); the test moved back here from an App method.
 
-    press() { app.pressWord(turnI, wid, app.shiftHeld()) },
+    press() { app.pressWord(turnI, wid, Keyboard.isDown("ShiftLeft") || Keyboard.isDown("ShiftRight")) },
     TextLabel [ fontSize = 14, pointerEvents = "none", text = :w ]
     ]
 
@@ -845,7 +845,6 @@ App [ appName = "Bram Studio · Final transcript", minWidth = 480,
         sel = ({ turn: turn, a: lo, b: hi })
         logEvent(({ ev: "annotate-select", turn: turn, from: lo, to: hi, text: text, replaced: replaced }))
         },
-    shiftHeld() -> boolean { return Keyboard.isDown("ShiftLeft") || Keyboard.isDown("ShiftRight") },
     pressWord(turn: number, id: number, extend: boolean) {
         const s = sel
         if (extend && s != null && s.turn == turn) selectWords(turn, s.a, id, false)
@@ -1203,16 +1202,18 @@ App [ appName = "Bram Studio · Final transcript", minWidth = 480,
                 text = { "The final transcript didn’t load (" + app.ft.failure + ")." } ]
             ],
 
-        // Every turn is built (no `virtualize`): Declare 0.8.0's runtime throws
-        // ("reading 'slots'") when a virtualized row holding replicated children
-        // is recycled across a long jump, which the stepper's and Find's landings
-        // make; the repro is in the item's Handoff. 160 turns build in about a
-        // second; turn it back on once the runtime is fixed.
+        // The turns virtualize: only the rows in and near the window are built,
+        // and the stepper's and Find's landings go through Table.showRow. Until
+        // the fork's fix of 2026-12-14 (declarelang `ace1bf5b`) every turn was
+        // built, because 0.8.0's runtime threw ("reading 'slots'") when a
+        // virtualized row holding replicated children was recycled across a long
+        // jump, and showRow missed a row whose view was kept off-screen; the
+        // repros are in docs/declare-perf.md.
 
         turnsList: Table [ width = 100%, flexes = true, visible = { app.shown != null && !app.comparing }, selects = "none",
             accessibilityLabel = "Turns",
             datapath = { app.ft.value },
-            TurnRow [ datapath = :turns[], identityKey = :i ]
+            TurnRow [ datapath = :turns[], identityKey = :i, virtualize = true ]
             ],
         changes: View [ width = 100%, flexes = true, scrolls = y, visible = { app.comparing },
             inner: View [ width = 100%, datapath = { app.cmp.value },

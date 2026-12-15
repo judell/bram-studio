@@ -35,9 +35,9 @@ machine shared with other checks (2026-12-14, 14:50–15:10 and 14:27).
 
 | action | Declare | main (XMLUI) |
 |---|---|---|
-| first paint with content | 372–472 ms from the page's HTML | — |
-| the turns arriving: 160 rows, about 16,000 word chips built | 1.8–2.5 s, one turn | the XMLUI also mounted every turn before `transcript-lists-own-their-scroll` |
-| the notes arriving, which is what an Accept's refetch costs the page | 110–130 ms | 4.6 s of script time per Accept at 26 notes (`xs-trace 20261211T065605`); 8,000 components re-rendered eight times per Accept before 789760f |
+| first paint with content | 372–472 ms from the page's HTML; 396 ms virtualized (19:1x) | — |
+| the turns arriving: 160 rows | 1.8–2.5 s, one turn, every turn built (about 16,000 word chips); **702 ms virtualized** (19:1x, on the fork at `1d983835`: 9,508 views built, of which the Table's replication of `:turns[]` ran ten times as the window settled, 538 ms) | the XMLUI also mounted every turn before `transcript-lists-own-their-scroll` |
+| the notes arriving, which is what an Accept's refetch costs the page | 110–130 ms; 31 ms virtualized | 4.6 s of script time per Accept at 26 notes (`xs-trace 20261211T065605`); 8,000 components re-rendered eight times per Accept before 789760f |
 | a provisional step (the click; the landing is a scroll) | 2–3 ms | — |
 | a Find step after the typing pause: counts, marks, landing | 51–62 ms | — |
 | opening the note dialog | 17 ms | — |
@@ -47,8 +47,13 @@ What still re-runs for nothing: each chip's `fill`, `noted`,
 `accessibilityLabel`, `m` and `prov` (about 16,000 each per notes arrival,
 about 250 ms in all), because every row's `items` re-derives when a note's
 `placed` changes. A memo returning the same records measured no better and
-was dropped. Virtualizing the rows would cut it about eight-fold; bug 1
-below is why the rows aren't virtualized.
+was dropped. The rows virtualize since the fork fixed bug 1 (2026-12-14,
+19:1x): the turns' arrival went from 1.8–2.5 s to 702 ms and the notes'
+from 110–130 ms to 31 ms, about a third of the earlier figures rather than the
+eighth estimated, because the Table replicated its rows ten times inside the
+one arrival while the virtualizer's window settled (538 of the 702 ms). The
+fork session expects a window sized once before the rows are built to bring
+the arrival under half a second; that is the next figure to take.
 
 ### Listen, with the shell
 
@@ -114,10 +119,22 @@ tests never reach Studio's live server: with no page setting
 
 ## Declare 0.8.0 runtime bugs met
 
-Both on Jon's fork at `~/declarelang`. The repros were written under
+All on Jon's fork at `~/declarelang`, and all **fixed there on 2026-12-14**, one
+commit per fix on its `main` after `49c801d7` (upstream v0.8.0 plus the Flow
+Toolkit): `c1098d45` (bug 2), `a0156c37` (bug 3), `ace1bf5b` (bug 1, in two
+sites, and an older `Table.showRow` fault on virtualized tables found on the
+way: a row kept off-screen was asked to `scrollIntoView`, a no-op, and an
+unbuilt row's place was guessed as `i × the first row's height`), `52e88227`
+(the include limitation below), then `1d983835`, the derived artifacts, which
+is the commit Studio's bundles are built from and the tree its suites ran
+green on with `virtualize = true`. Upstream has none of them; the report back
+is Jon's. The repros were written under
 `~/declarelang/declare-cache/tmp/agent/cr/`, which Declare's tools clear after
 a week, so the minimal pair for each is kept here. Run one with
 `cd ~/declarelang && npx declare-verify <file.declare> --assert <script.mjs>`.
+Bug 1's second site and the `showRow` fault needed Studio's own page to show
+(a per-row derived `Dataset` replicated into chips of two classes); the fork's
+`test/virtual-recycle-browser.test.mjs` now carries a reduced case of each.
 
 ### 1. A virtualized row holding replicated children throws on a long jump
 
@@ -260,14 +277,18 @@ App [ width = 400, height = 200, layout: SimpleLayout [ axis = y ],
 Booting a program's source from `davidtemkin.github.io/declarelang` resolves
 its includes against that distro, not the main file's address, so
 `/declare/?source` fails with `cannot find include "shell.declare"
-[DECLARE5002]`. A stale bundle therefore fails instead of compiling; the page
-stubs say to rebuild. The fix is in the boot's `originDir`, on the fork.
+[DECLARE5002]`. Fixed on the fork (`52e88227`: `browser/compiler-client.js`
+`originDirFor` returned `""` for a program outside the distro). Studio no
+longer takes that path at all: since `16289c8` its pages are bundle-only, with
+no compiler in the browser, and a build behind its source is a build error the
+page names.
 
 ## Still to look at, by a person
 
 The pages against the live server; the doorway with Bram present (Annotate,
 Annotate N, Refine, Ask assistant); Compare's rendered list; the project
 picker opening another project (it restarts Studio's server); whether
-`Table.showRow` lands a long turn's top exactly; the feel of the picker
+`Table.showRow` lands a long turn's top exactly now that the rows virtualize
+(the suite checks the row is in view, not where its top sits); the feel of the picker
 giving way beside Bram's pane; the playhead's 0.3 s threshold at a cut
 boundary on the listen page, which needs one deleted word on Volts.

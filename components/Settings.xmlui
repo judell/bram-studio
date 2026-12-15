@@ -92,6 +92,17 @@
         } catch (e) {}
       }
     }
+    function saveFinalTranscript(v) {
+      try {
+        Actions.callApi({ url: window.STUDIO_API + '/settings', method: 'post', invalidates: [],
+                          body: { finalTranscript: v } });
+        toast.success(v === 'xmlui' ? 'The Final transcript tab now opens the XMLUI page.'
+                                    : 'The Final transcript tab now opens the Declare page.');
+      } catch (e) {
+        toast.error(e.message);
+      }
+      settings.refetch();
+    }
     function savePodcast() {
       try {
         Actions.callApi({ url: window.STUDIO_API + '/settings', method: 'post', invalidates: [],
@@ -345,7 +356,8 @@
       </ExpandableItem>
     </Theme>
     <Theme paddingLeft-summary-ExpandableItem="0">
-      <ExpandableItem id="settingsGroupDiagnostics" initiallyExpanded="{expandAll}" iconPosition="start" summary="Diagnostics · XMLUI trace and Inspector">
+      <ExpandableItem id="settingsGroupDiagnostics" initiallyExpanded="{expandAll}" iconPosition="start" summary="Diagnostics · XMLUI trace, Inspector, and the Declare pages">
+        <VStack gap="$space-3">
         <HStack verticalAlignment="center">
           <Button size="xs" variant="outlined" label="{traceState.value?.on ? 'Trace on' : 'Trace off'}"
             tooltip="{traceState.value?.on ? 'Trace capture is on (Inspector can export). Click to turn it off and reload.' : 'Trace capture is off (faster). Click to turn it on and reload.'}"
@@ -357,6 +369,17 @@
           <Inspector src="/vendor/xs-diff.html"
             tooltip="{traceState.value?.on ? 'Inspector: XMLUI trace' : 'Inspector: trace capture is off, so there is nothing to export (turn it on with Trace off)'}" />
         </HStack>
+        <!-- Which Final transcript the nav tab opens: the XMLUI page or the
+             Declare one, to compare them (declare-final-feature-flag,
+             2026-12-14). Main.xmlui reads it as studioSettings. -->
+        <HStack verticalAlignment="center">
+          <Text value="Final transcript page" width="250px" />
+          <Select id="finalBox" width="200px" initialValue="{settings.value.finalTranscript || 'declare'}"
+            data="{[{ value: 'xmlui', label: 'XMLUI' }, { value: 'declare', label: 'Declare' }]}"
+            onDidChange="(v) => saveFinalTranscript(v)" />
+        </HStack>
+        <Text variant="secondary" value="Two renderings of the same page, for comparing them; the nav's Final transcript tab opens the one chosen here. The other stays reachable by address: /final-transcript or /declare/final/." />
+        </VStack>
       </ExpandableItem>
     </Theme>
   </VStack>

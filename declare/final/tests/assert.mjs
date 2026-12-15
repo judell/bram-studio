@@ -55,7 +55,8 @@ export default async ({ drive, expect, page }) => {
   await expect.text(W(0), "Hello,");
   await expect(page.getByText("David Roberts").first()).toBeVisible();
   await expect(page.getByText("0:06").first()).toBeVisible();
-  expect(await drive.read("app.list.childViews.length")).toBe(160);   // every turn built (see the Table's comment)
+  expect((await drive.read("app.turns")).length).toBe(160);            // every turn in the data…
+  expect(await drive.read("app.list.childViews.length")).toBeLessThan(160);   // …and only the window's rows built (virtualized; see the Table's comment)
 
   // ── the provisional stepper: "Provisional: 64", › lands the first at the top
   await expect.text("app.page.row2.prov.provLabel", "Provisional: 64");
