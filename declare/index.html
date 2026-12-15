@@ -1,8 +1,23 @@
 <!doctype html><html lang="en"><meta charset="utf-8">
 <title>Bram Studio · Declare</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<style>html,body{margin:0;padding:0;height:100%;background:Canvas;color:CanvasText}
-#loading{position:absolute;inset:1rem auto auto 1rem;font:1.2rem system-ui}</style>
+<!-- The stored tone's page colour before anything paints (tone-before-boot, 2026-12-14):
+     localStorage "appTone", kept by XMLUI's App and the shell's switch; the system's
+     scheme with none stored. The same script is in index.html at /, so a switch
+     between the apps is a cut between two pages of one colour. -->
+<script>
+  (function () {
+    var tone = "";
+    try { tone = JSON.parse(localStorage.getItem("appTone") || "null"); } catch (e) {}
+    if (tone !== "dark" && tone !== "light") tone = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+    var s = document.documentElement.style, dark = tone === "dark";
+    s.background = dark ? "#17232B" : "#F8FAFB";
+    s.color = dark ? "#F8FAFB" : "#17232B";
+    s.colorScheme = tone;
+  })();
+</script>
+<style>html{background:#F8FAFB;color:#17232B}html,body{margin:0;padding:0;height:100%}
+#loading{position:absolute;inset:1rem auto auto 1rem;font:1.2rem -apple-system,system-ui,"Segoe UI","Helvetica Neue",sans-serif}</style>
 <div id="loading" role="status">Loading Bram Studio…</div>
 <div id="host"></div>
 <!-- Bram serves this repo's files, so this page is at Bram's /declare/index.html, beside
