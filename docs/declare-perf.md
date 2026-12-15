@@ -19,7 +19,14 @@ sections (`.bram/worklist-drafts/declare-*.md`, kept in
 Both pages import a precompiled bundle (`declare/dist/`, built by
 `node declare/build.mjs`) whose first line names the sha256 of every source
 file the build read; a page checks that against the sources it fetches and
-imports the bundle only on a match. No compile per visit, no network.
+imports the bundle only on a match. No compile per visit, no network. The
+bundles in git are built from the fork `~/declarelang` at **`3d8cf5b8`**
+(main there, not yet pushed): `33d220f0`'s first-fill fix plus "a layout
+gives a value back only to its own child", the fix for a landed row's chips
+drawn on top of one another after a long jump (`declare-pin-3d8cf5b8`,
+2026-12-14). A rebuild needs the fork at that commit; the checked-in Final
+suite fails on the pin before it (every built row's chips must have
+distinct frames, `8dd3ccb`).
 
 ## Measurements
 
@@ -78,7 +85,8 @@ Why the Declare page feels far faster than the arrival figures say (Jon,
 almost unusable by comparison, and 702 → 407 ms on arrival doesn't tell that
 story"): each interaction measured in the XMLUI page, in Declare with every
 chip live, and in Declare virtualized, all on the Volts project (160 turns,
-15,900 words, 69 notes) and the fork at `33d220f0`.
+15,900 words, 69 notes) and the fork at `33d220f0` (Studio has since moved
+to `3d8cf5b8`, whose fix changes where chips land, not what they cost).
 
 How. Declare: `declare/final/tests/interactions.mjs` under `declare-verify
 --assert` with the page's fixtures, each action in its own `drive.profile`,
@@ -239,6 +247,20 @@ per row, not without `virtualize`. `Table.showRow` far away makes the same
 jump, which the stepper and Find do, so the Final transcript builds every
 turn. Hand windowing with `exists` scrolled but looped a settle; words as
 views inside rich text took 1.2 s to first paint and hung on `showRow`.
+
+Fixed in the fork, and the rows virtualize since. Its sequel showed on
+2026-12-14 once they did: after a long jump a landed row's chips were all
+drawn at the row's origin, the row kept its old height, and one chip stayed
+where a word of the row's previous occupant had been (Jon's screenshots; the
+suite's layout note "264 control(s) another view takes the presses of").
+Cause, per the fork session: a long jump discards chips and reuses their
+handles for new chips, often in other rows, and each WrappingLayout's place
+pass gave a discarded chip's old position back to whatever chip now held
+the handle, 1,254 such writes after one stepper press. Fixed in `3d8cf5b8`
+(`runtime/src/engine/place-pass.ts`: a forgotten child's saved values are
+dropped, and a position goes back only to a current child); the Final suite
+asserts every built row's chips have distinct frames after each stepper
+press (`8dd3ccb`).
 
 `vA.declare`:
 
