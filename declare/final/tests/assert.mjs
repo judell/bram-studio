@@ -13,6 +13,78 @@
 // The harness mounts the program at /__app__/, so a route is matched by its tail.
 const at = (route) => new RegExp(route.replace(/[.*+?^${}()|[\]\\\/]/g, "\\$&") + "(\\?|$)");
 
+// Why this exists: the overlapping-chips bug of 2026-12-14. A recycled row's
+// word chips were all drawn at the row's origin, so they piled on one another.
+// This reads the landed row's chips' frames and asserts they are distinct. It
+// fails until the runtime fix is rebuilt in (item declare-final-landed-chips-assert).
+async function landedRowFrames(drive, target) {
+  let n = -1;
+  for (let i = 0; i < 60; i++) {
+    let t;
+    try { t = await drive.read("app.page.turnsList." + i + ".turnI"); } catch (e) { break; }
+    if (t === target) { n = i; break; }
+  }
+  if (n < 0) throw new Error("no built row has turnI " + target + " (scanned the Table's rows)");
+  const row = "app.page.turnsList." + n;
+  const rowHeight = await drive.read(row + ".height");
+  const chips = [];
+  for (let j = 0; j < 400; j++) {
+    try {
+      const p = row + ".col.flow." + j;
+      chips.push({
+        j,
+        x: await drive.read(p + ".x"), y: await drive.read(p + ".y"),
+        w: await drive.read(p + ".width"), h: await drive.read(p + ".height"),
+      });
+    } catch (e) { break; }
+  }
+  return { n, rowHeight, chips, target };
+}
+
+function expectDistinctFrames(frames) {
+  const { n, rowHeight, chips, target } = frames;
+  if (chips.length < 2) throw new Error("row " + n + " (turn " + target + ") has " + chips.length + " chips; expected at least 2");
+  for (const c of chips) {
+    if (!(c.w > 0)) throw new Error("chip " + c.j + " in row " + n + " (turn " + target + ") has width " + c.w);
+  }
+  const seen = new Map();
+  for (const c of chips) {
+    const key = c.x + "," + c.y;
+    if (seen.has(key)) {
+      throw new Error("chips " + c.j + " and " + seen.get(key) + " share the frame " + key + " in row " + n + " (turn " + target + ")");
+    }
+    seen.set(key, c.j);
+  }
+  const bottom = Math.max(...chips.map((c) => c.y + c.h));
+  if (!(rowHeight >= bottom)) {
+    throw new Error("row " + n + " (turn " + target + ") is " + rowHeight + " high but its chips reach " + bottom);
+  }
+}
+
+async function allRowFrames(drive) {
+  const rows = [];
+  for (let i = 0; i < 60; i++) {
+    let t;
+    try { t = await drive.read("app.page.turnsList." + i + ".turnI"); } catch (e) { break; }
+    const row = "app.page.turnsList." + i;
+    const rowHeight = await drive.read(row + ".height");
+    const chips = [];
+    for (let j = 0; j < 400; j++) {
+      try {
+        const p = row + ".col.flow." + j;
+        chips.push({ j, x: await drive.read(p + ".x"), y: await drive.read(p + ".y"),
+                     w: await drive.read(p + ".width"), h: await drive.read(p + ".height") });
+      } catch (e) { break; }
+    }
+    rows.push({ n: i, rowHeight, chips, target: t });
+  }
+  return rows;
+}
+
+function expectDistinctFramesInEveryRow(rows) {
+  for (const r of rows) expectDistinctFrames(r);
+}
+
 export default async ({ drive, expect, page }) => {
   await drive.settleData();
 
@@ -62,6 +134,8 @@ export default async ({ drive, expect, page }) => {
   await expect.text("app.page.row2.prov.provLabel", "Provisional: 64");
   await drive.click("app.page.row2.prov.next");
   await drive.settleMotion();
+  expectDistinctFrames(await landedRowFrames(drive, (await drive.read("app.provRows"))[0].row));
+  expectDistinctFramesInEveryRow(await allRowFrames(drive));
   await expect.text("app.page.row2.prov.provLabel", "Provisional 1 of 64");
   const provRows = await drive.read("app.provRows");
   expect(await drive.read("app.provCurId")).toBe(provRows[0].note.id);
@@ -69,6 +143,8 @@ export default async ({ drive, expect, page }) => {
   await expect.request("POST", at("/podcast/log"), { body: { ev: "provisional-step", n: 1, of: 64 } });
   await drive.click("app.page.row2.prov.prev");
   await drive.settleMotion();
+  { const pr = await drive.read("app.provRows"); expectDistinctFrames(await landedRowFrames(drive, pr[pr.length - 1].row)); }
+  expectDistinctFramesInEveryRow(await allRowFrames(drive));
   await expect.text("app.page.row2.prov.provLabel", "Provisional 64 of 64");
   const last = provRows[63].row;
   expect(await drive.read("app.list.firstVisibleRow")).toBeLessThanOrEqual(last);
