@@ -17,6 +17,12 @@
 <Component name="NoteDialog" var.picked="{null}" var.editing="{false}" var.draft="{''}" var.confirming="{false}"
   method.open="(n) => { picked = n; editing = false; confirming = false; draft = n ? n.markdown : ''; dlg.open(); }">
   <script>
+    function noteMarkdown() {
+      const note = cur();
+      if (!note) return '';
+      // XMLUI renders these Markdown runs as inline blocks by default.
+      return '<style>[data-automation-id$="note-markdown"] :is(strong, em, a) { display: inline; }</style>\n\n' + note.markdown;
+    }
     function cur() {
       if (!picked) return null;
       return ($props.notes || []).find((n) => n.id === picked.id) || picked;
@@ -70,14 +76,14 @@
       return n ? { source: $props.source, version: $props.version, id: n.id, from: n.from, to: n.to, words: n.words } : null;
     }
   </script>
-  <ModalDialog id="dlg" title="{title()}" maxWidth="640px">
+  <ModalDialog id="dlg" title="{title()}" maxWidth="640px" lineHeight-title="1.2">
     <Badge when="{!!cur() &amp;&amp; !!cur().provisional}" value="Provisional" />
     <!-- A note moved by Transcribe (notes-re-anchor-by-text): placed on
          words that read differently (was), or found by a fuzzy match, says
          so, so a wrong landing is one look away rather than silent. -->
     <Text when="{!!cur() &amp;&amp; (!!cur().was || cur().how === 'fuzzy')}" variant="secondary"
       value="{'Placed by its words after transcribing again' + (cur().was ? ' (was “' + cur().was + '”)' : '') + '; check it.'}" />
-    <Markdown when="{!!cur() &amp;&amp; !editing}" openLinkInNewTab="{true}" content="{cur() ? cur().markdown : ''}" />
+    <Markdown automationId="note-markdown" when="{!!cur() &amp;&amp; !editing}" openLinkInNewTab="{true}" content="{noteMarkdown()}" />
     <TextArea when="{editing}" initialValue="{draft}" minRows="6" autoSize="true"
       onDidChange="(v) => draft = v" />
     <HStack verticalAlignment="center" wrapContent="true">

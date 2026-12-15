@@ -25,7 +25,7 @@
   var.scrolledBack="{false}" var.landing="{null}" var.comparing="{false}" var.cmpA="{null}" var.cmpB="{null}" var.confirmDelete="{null}"
   var.findText="{''}" var.findNeedle="{''}" var.findCursor="{0}"
   var.wordSel="{null}" var.batchMode="{false}" var.batch="{[]}" var.batchFull="{false}" var.batchSent="{null}" var.provCursor="{-1}"
-  var.provRows="{[]}" var.provCurId="{null}" var.batchFor="{null}">
+  var.provRows="{[]}" var.provCurId="{null}" var.provWord="{null}" var.provSettled="{false}" var.batchFor="{null}">
 
   <DataSource id="ft" when="{!!source}"
     url="{window.STUDIO_API + '/podcast/final-transcript?source=' + encodeURIComponent(source) + (pick !== null ? '&amp;n=' + pick : '') + (project ? '&amp;p=' + encodeURIComponent(project) : '')}" />
@@ -181,8 +181,11 @@
         : ((provCursor + d) % l.length + l.length) % l.length;
       provCurId = l[provCursor].note.id;
       const k = l[provCursor].row;
-      landing = { target: k, by: 'provisional', tries: 0 };
-      turnsList.scrollToIndex(k);
+      provWord = null;
+      provSettled = false;
+      landing = { target: k, by: 'provisional', tries: 0, word: l[provCursor].note.from };
+      const visible = turnsList.getVisibleRange();
+      if (k < visible.startIndex || k > visible.endIndex) turnsList.scrollToIndex(k);
       Actions.callApi({ url: window.STUDIO_API + '/podcast/log', method: 'post', invalidates: [],
                         body: { ev: 'provisional-step', n: provCursor + 1, of: l.length, id: l[provCursor].note.id, row: k } });
     }
@@ -519,9 +522,29 @@
          (transcript-lists-own-their-scroll; XMLUI's how-to "Pin a toolbar
          above a bounded scroll region"). -->
     <VStack height="*">
+    <!-- Let the virtual list finish placing the row before Text brings its
+         active word into view. Consecutive notes can share a mounted row. -->
+    <Timer interval="100" enabled="{landing !== null &amp;&amp; landing.by === 'provisional'}"
+      onTick="() => {
+        if (!landing || landing.by !== 'provisional') return;
+        const r = turnsList.getVisibleRange();
+        if (r.startIndex &lt;= landing.target &amp;&amp; landing.target &lt;= r.endIndex) {
+          provWord = landing.word;
+          landing = null;
+        } else if (landing.tries >= 2) {
+          landing = null;
+        } else {
+          turnsList.scrollToIndex(landing.target);
+          landing = { ...landing, tries: landing.tries + 1 };
+        }
+      }" />
+    <!-- Centering a word can mount another row whose measured height
+         shifts the word again. Recenter once after that layout pass. -->
+    <Timer interval="250" when="{provWord !== null}"
+      onTick="if (provSettled) provWord = null; else provSettled = true;" />
     <List id="turnsList" when="{!!shown() &amp;&amp; !comparing}" height="*" data="{ft.value ? ft.value.turns : []}"
       onVisibleRangeDidChange="(r) => {
-        if (landing === null) return;
+        if (landing === null || landing.by === 'provisional') return;
         const l = landing;
         const inView = r.startIndex &lt;= l.target &amp;&amp; l.target &lt;= r.endIndex;
         Actions.callApi({ url: window.STUDIO_API + '/podcast/log', method: 'post', invalidates: [],
@@ -577,7 +600,9 @@
                 Actions.callApi({ url: window.STUDIO_API + '/podcast/log', method: 'post', invalidates: [],
                                   body: { ev: 'annotate-select', turn: turnI, from: wordSel.a, to: wordSel.b, text: sel.text, replaced } });
               }">
-              <Text value="{$item.w}"
+              <Text value="{$item.w}" automationId="{'final-word-' + $item.id}"
+                highlightActiveIndex="{$item.id === provWord &amp;&amp; provSettled ? 0 : -1}"
+                segments="{$item.id === provWord ? [{ text: $item.w, hit: true, active: true }] : undefined}"
                 backgroundColor="{(wordSel !== null &amp;&amp; wordSel.turn === turnI &amp;&amp; inRange($item.id, wordSel.a, wordSel.b)) || (batchMode &amp;&amp; inBatch(turnI, $item.id)) ? '$color-primary-100'
                   : ($item.m === 2 ? '$color-primary-400' : ($item.m === 1 ? '$color-primary-200'
                   : (!$item.noted ? 'transparent' : !$item.prov ? '$color-surface-100'
@@ -585,7 +610,7 @@
               <!-- Provisional notes in orange-red (#d9480f), their words tinted
                    with it, the one the stepper landed on more strongly; the
                    tints are translucent so they read in light and dark themes. -->
-              <Icon when="{!!$item.note}" name="info" size="sm" color="{$item.note &amp;&amp; $item.note.provisional ? '#d9480f' : '$color-primary-500'}"
+              <Icon when="{!!$item.note}" automationId="{'open-note-' + $item.nid}" name="info" size="sm" color="{$item.note &amp;&amp; $item.note.provisional ? '#d9480f' : '$color-primary-500'}"
                 onClick="noteDialog.open($item.note)" />
             </Items>
           </HStack>

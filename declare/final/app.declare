@@ -552,13 +552,17 @@ class TurnRow extends TableRow [ width = 100%, padding = [0, 0, 16, 0], focusSco
 
     landed: boolean = { app.landing != null && app.landing.target == classroot.turnI },
     arrivedSeq: number = -1,
-    trackChanges = ["landed"],
+    landingSeq: number = { classroot.landed ? app.landSeq : -1 },
+    trackChanges = ["landingSeq"],
     onChange() { if (landed) afterSettle(() => this.arrive()) },
     onInit() { if (landed) afterSettle(() => this.arrive()) },
     arrive() {
         if (!landed || arrivedSeq == app.landSeq) return
         arrivedSeq = app.landSeq
-        this.scrollIntoView("start", false, 0)
+        const note = app.landing?.by == "provisional" ? app.provRows[app.provCursor]?.note : null
+        const word = note == null ? null : col.flow.children.find(c => c instanceof WordChip && (c as WordChip).wid == note.from)
+        if (word != null) word.scrollIntoView("center", false, 0)
+        else this.scrollIntoView("start", false, 0)
         app.landedAt(turnI)
         },
 
