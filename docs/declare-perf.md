@@ -150,15 +150,47 @@ that run were the one-second tasks. `xmlui-final-notes-no-storm` moved the
 lookup into `index.html` as `studioProvRows` (the turns' bounds read once
 per transcript, then plain numbers), beside the Find helpers that were
 moved there for the same reason. After it: an add 1.3 s, an edit 1.4 s, a
-delete 1.3 s, each three long tasks of which one is about a second (the
-render pass over the mounted rows' words, the next cost if one is wanted),
-no timeouts; a selection afterwards 177 ms and an existing note's dialog
+delete 1.3 s, each three long tasks of which one is about a second (measured
+below), no timeouts; a selection afterwards 177 ms and an existing note's dialog
 84 ms. A first attempt that applied the dialog's writes locally and
 memoized each row's items changed nothing and was reverted: the cost was
 never in the rows. The measurements used a throwaway provisional note on
 turn 0's words 3–5, added by the API as the agent adds one, edited and
 deleted through the dialog; it is gone. Declare's page takes the same
 arrival in 3 ms virtualized, 50 ms with every chip live.
+
+A trace and CDP CPU profile (`xmlui-final-note-render-pass`, 2026-12-15, same
+throwaway note) show why a per-row `rowWords(t)` memo cannot reach the
+remaining 1.1–1.3 s (`[156, 743, 145, 139]` ms on add, `[165, 765, 159]` on
+edit, `[167, 978, 147]` on delete without `xsVerbose`):
+
+- `rowWords(t)` only runs for the ~25 mounted rows in the virtualized `List`,
+  not all 160 (`studioFindPlan` ran 25 times in `0.2 ms` and
+  `studioFindWordMarks` 25 times in `< 0.1 ms`).
+- The ~740–980 ms middle task is two steps in sequence, neither in `rowWords`:
+  `FinalTranscript`'s `notesDs.value` render pass (`231 ms` on add, `260 ms` on
+  delete in `xsVerbose`), followed by `<ChangeListener listenTo="{notesDs.value}">`
+  calling `refreshProvRows()` (`752.6 ms` handler duration on add, `799.4 ms` on
+  delete, while `studioProvRows` itself took `0.1 ms`). Inside XMLUI's async
+  handler interpreter (`vendor/xmlui-standalone.umd.js`), evaluating
+  `(ft.value && ft.value.turns) || []` in `buildProvRows()` triggers `p2` (`e`
+  at `170:1099665`, its recursive `async` promise-unwrapper via `h2` on
+  `&&`/`||`), which `await`s every property of all 160 turns and ~15,900 word
+  objects through `uAt` copy-on-write proxies twice (`527.5 ms` inclusive /
+  `398.3 ms` self in the add CPU profile, plus `(program)` microtask-queue
+  time `378.7 ms` and `Proxy` traps `get`/`ownKeys`/`getOwnPropertyDescriptor`
+  `120.2 ms`).
+- The `~150–230 ms` per render pass (`585 ms` inclusive across add's four
+  passes: refetch start, `notesDs` arrival, `provRows` update, and overflow
+  state) is XMLUI's React reconciliation (`bC` deep-compare `113.7 ms`,
+  `useMemo` `187 ms`). A Playwright A/B check injecting a per-row `rowWords`
+  memo into `FinalTranscript.xmlui` left all three operations unchanged (add
+  `[172, 769, 148, 155]` = `1244 ms`, edit `1064 ms`, delete `1102 ms`), and
+  still changed nothing even when the `p2` walk on `ft.value` was bypassed
+  (`[157, 229, 152, 140]` = `678 ms` without memo vs `[162, 232, 155, 141]` =
+  `690 ms` with memo), because `Items` (`MPe`) is not `React.memo`'d and
+  `FinalTranscript` passes a fresh `renderChild` closure each pass.
+  `FinalTranscript.xmlui` was therefore left unmodified.
 
 Playback is not where the pages differ: the Workspace's player (the Final
 transcript page has none on either side, 2026-11-14: "don't need video on
