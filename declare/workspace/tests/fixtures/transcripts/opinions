@@ -1,0 +1,10 @@
+{
+  "engines": ["parakeet", "apple"],
+  "available": [
+    {"name": "whisper-medium", "label": "Whisper medium"},
+    {"name": "deepgram", "label": "Deepgram"}
+  ],
+  "hearing": null,
+  "queued": [],
+  "failed": {}
+}

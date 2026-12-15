@@ -1,0 +1,5 @@
+{
+  "finalTranscript": "declare",
+  "workspace": "declare",
+  "transcribeModelInUse": "ggml-large-v3-turbo.bin"
+}

@@ -1026,7 +1026,8 @@ App [ appName = "Bram Studio · Final transcript", minWidth = 480,
         const from = pageNumber("para")
         const pp = i == app.cameBack && from >= 0 ? from : para
         const back = "/declare/final/?n=" + (app.n >= 0 ? app.n : "") + "&turn=" + i + (pp != para ? "&para=" + pp : "")
-        return "/?para=" + pp + "&back=" + encodeURIComponent(back)
+        const base = app.shell.useDeclareWorkspace ? "/declare/workspace/" : "/"
+        return base + "?para=" + pp + "&back=" + encodeURIComponent(back)
         },
 
     // ── the note dialog: a note's ⓘ, clicked. It reads the page's notes, so a

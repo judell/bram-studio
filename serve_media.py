@@ -8731,6 +8731,12 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             if body["finalTranscript"] not in ("xmlui", "declare"):
                 return self.send_json(400, {"error": "finalTranscript must be xmlui or declare"})
             settings["finalTranscript"] = body["finalTranscript"]
+        if "workspace" in body:
+            # Which Workspace the nav tab opens for podcast projects (declare-workspace-core):
+            # "xmlui" or "declare"; unset means "declare".
+            if body["workspace"] not in ("xmlui", "declare"):
+                return self.send_json(400, {"error": "workspace must be xmlui or declare"})
+            settings["workspace"] = body["workspace"]
         before = podcast_settings()
         if isinstance(body.get("podcast"), dict):
             podcast = dict(settings.get("podcast", {}))

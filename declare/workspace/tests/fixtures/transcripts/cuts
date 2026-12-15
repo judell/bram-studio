@@ -1,0 +1,30 @@
+{
+  "spans": [
+    {
+      "para": 0,
+      "unheard": false,
+      "crammed": false,
+      "ids": [5, 6],
+      "text": "um yeah",
+      "t0": 3.2,
+      "t1": 4.1,
+      "reason": "tic",
+      "unaligned": false
+    },
+    {
+      "para": 2,
+      "unheard": false,
+      "crammed": false,
+      "ids": [42, 43, 44],
+      "text": "this is a much longer cut passage that runs well past one hundred twenty characters so the More and Less toggle button appears right beside it in the Cuts disclosure list",
+      "t0": 18.0,
+      "t1": 24.5,
+      "reason": "edit",
+      "unaligned": false
+    }
+  ],
+  "kept": [{"src0": 0.0, "src1": 3.2, "out0": 0.0}, {"src0": 4.1, "src1": 18.0, "out0": 3.2}],
+  "keptSecs": 172.6,
+  "cutSecs": 7.4,
+  "unaligned": 0
+}

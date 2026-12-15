@@ -784,7 +784,18 @@
        projects (2026-11-14: "the management stuff only exists on a per
        project basis"). -->
   <NavPanel when="{serverUp === true &amp;&amp; projects.loaded &amp;&amp; !!projects.value.open}">
-    <NavLink label="Workspace" to="/" />
+    <!-- Workspace, in two renderings for podcast projects, chosen in Settings >
+         Diagnostics (declare-workspace-core): / (XMLUI) or /declare/workspace/
+         (Declare, unset means Declare). Screencasts always open /. -->
+    <NavLink label="Workspace"
+      onClick="
+        const para = (workspacePara !== null &amp;&amp; workspacePara !== undefined ? '?para=' + workspacePara : '');
+        if (projects.value.genre === 'podcast' &amp;&amp; studioSettings.value?.workspace !== 'xmlui') {
+          window.location.assign('/declare/workspace/' + para);
+        } else {
+          navigate('/' + para);
+        }
+      " />
     <NavLink when="{projects.value.genre === 'podcast'}" label="Raw transcript" to="/raw" />
     <!-- Final video for a podcast, Exports for a screencast, whose Exports
          page carries the Final video controls

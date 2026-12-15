@@ -103,6 +103,17 @@
       }
       settings.refetch();
     }
+    function saveWorkspace(v) {
+      try {
+        Actions.callApi({ url: window.STUDIO_API + '/settings', method: 'post', invalidates: [],
+                          body: { workspace: v } });
+        toast.success(v === 'xmlui' ? 'The Workspace tab now opens the XMLUI page.'
+                                    : 'The Workspace tab now opens the Declare page.');
+      } catch (e) {
+        toast.error(e.message);
+      }
+      settings.refetch();
+    }
     function savePodcast() {
       try {
         Actions.callApi({ url: window.STUDIO_API + '/settings', method: 'post', invalidates: [],
@@ -379,6 +390,13 @@
             onDidChange="(v) => saveFinalTranscript(v)" />
         </HStack>
         <Text variant="secondary" value="Two renderings of the same page, for comparing them; the nav's Final transcript tab opens the one chosen here. The other stays reachable by address: /final-transcript or /declare/final/." />
+        <HStack verticalAlignment="center">
+          <Text value="Workspace page" width="250px" />
+          <Select id="workspaceBox" width="200px" initialValue="{settings.value.workspace || 'declare'}"
+            data="{[{ value: 'xmlui', label: 'XMLUI' }, { value: 'declare', label: 'Declare' }]}"
+            onDidChange="(v) => saveWorkspace(v)" />
+        </HStack>
+        <Text variant="secondary" value="Two renderings of the podcast Workspace, for comparing them; the nav's Workspace tab opens the one chosen here. Both stay reachable by address: / or /declare/workspace/." />
         </VStack>
       </ExpandableItem>
     </Theme>

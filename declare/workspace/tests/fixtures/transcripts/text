@@ -1,0 +1,9 @@
+{
+  "text": "Hello everyone welcome to the show.",
+  "keptWords": 620,
+  "cutWords": 14,
+  "canUndo": true,
+  "canRedo": true,
+  "undoLabel": "your edit (1 word cut) in “Hello everyone…”",
+  "redoLabel": "elide 2 tics in “Hello everyone…”"
+}

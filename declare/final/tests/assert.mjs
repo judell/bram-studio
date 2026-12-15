@@ -294,5 +294,5 @@ export default async ({ drive, expect, page }) => {
   await drive.call("app", "land", 0, "test");
   await drive.settleMotion();
   const pencil = await drive.read("app.page.turnsList.0.when.pencil.link");
-  expect(pencil).toContain("/?para=0&back=" + encodeURIComponent("/declare/final/?n=1&turn=0"));
+  expect(pencil).toContain("/declare/workspace/?para=0&back=" + encodeURIComponent("/declare/final/?n=1&turn=0"));
 };

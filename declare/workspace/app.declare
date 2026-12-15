@@ -1,0 +1,1505 @@
+declareVersion [ "0.8.0" ]
+
+// Studio is a desktop app (macOS-only, #8): the phone checks don't apply.
+
+defaultFlags [ devices = desktop ]
+
+/*
+# Bram Studio on Declare — the podcast Workspace
+
+The podcast editing Workspace as `components/Podcast.xmlui` (`view="Edit text"`)
+draws it: Studio's shell above; optional `← Back to final transcript` link when
+arriving via `?para=&back=`; a resizable two-pane split with the source picker,
+transcription status/trigger, single Video/Audio player with scrubber, second
+opinion controls, Undo/Redo, and collapsible Cuts list on the left; and a pinned
+Find bar over a virtualized `Table` of paragraph cards on the right.
+
+Slice 1 of 2 (`declare-workspace-core`): core editing flow. Samples mode and the
+Raw transcript view layer on in slice 2 (`declare-workspace-samples-and-raw`).
+The server is Studio's own `serve_media.py`, unchanged: the same routes, bodies,
+`/events` pushes, and `/podcast/log` events.
+
+The plan:
+- **The data.** `transcript` (SQL), `textDoc` (`/transcripts/text`), `paras`
+  (`/transcripts/paras`), `cutList` (`/transcripts/cuts`), `opinionList`
+  (`/transcripts/opinions`), `marks` (`/transcripts/marks`), `clipTimes`
+  (`/transcripts/cliptimes`), plus one POST `DataSource` per write route and a
+  queued `log` source. The shell fetches `/projects` and `/settings`.
+- **The state**, on the App: chosen source, `currentPara` (selected paragraph),
+  `editing` + `editDraft` + `lastCaret` + `selText`, Replace everywhere offer
+  (`rep`, `repAfter`), player command/seek/stopAt state, Find state (`findText`,
+  `needle`, `findCursor`), landing state, cuts expansion, and no-play info dialog.
+- **The classes.** `ParaRow` (virtualized `TableRow` with first-click select,
+  second-click `TextInput` edit, Find highlighting, Play/Pause/Preparing,
+  Replace everywhere, tics/cuts, and `ReadingRow` offers), `CutRow`, `FindBar`,
+  `OutlinedButton`/`GhostButton`, `LinkText`, `InfoIcon`.
+*/
+
+include [ "../shell.declare" ]
+
+// ── Helpers ─────────────────────────────────────────────────────────────────
+
+script [ host = browser ] {
+    function studioApi(): string {
+        const w = window as any
+        return typeof w.STUDIO_API == "string" && w.STUDIO_API != "" ? w.STUDIO_API : "."
+    }
+    function pageNumber(name: string): number {
+        const v = new URLSearchParams(window.location.search).get(name)
+        if (v == null || v == "") return -1
+        const n = Number(v)
+        return Number.isFinite(n) ? n : -1
+    }
+    function pageParam(name: string): string {
+        return new URLSearchParams(window.location.search).get(name) ?? ""
+    }
+    }
+
+script {
+    function stamp(s: number): string {
+        const t = Math.floor(Math.max(0, s || 0))
+        const h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, sec = t % 60
+        return (h ? h + ":" + String(m).padStart(2, "0") : "" + m) + ":" + String(sec).padStart(2, "0")
+    }
+    function cleanModel(m: string): string {
+        return String(m || "").replace(/^ggml-/, "").replace(/\.bin$/, "")
+    }
+    function replaceText(s: string): string {
+        return String(s || "").split(/\s+/).join(" ").replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "")
+    }
+    function escHtml(s: string): string {
+        return String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    }
+
+    // Find counts across paragraphs (matches index.html studioFindPlan).
+    function findCounts(paras: any[], needle: string): any {
+        const q = String(needle || "").trim().toLowerCase()
+        const idx: number[] = [], keys: number[] = [], counts: number[] = []
+        let total = 0
+        if (q.length < 2) return { idx: idx, keys: keys, counts: counts, total: 0 }
+        for (let i = 0; i < paras.length; i++) {
+            const s = String(paras[i].text || "").toLowerCase()
+            let n = 0, at = s.indexOf(q)
+            while (at >= 0) { n++; at = s.indexOf(q, at + q.length) }
+            if (n) { idx.push(i); keys.push(paras[i].para); counts.push(n); total += n }
+        }
+        return { idx: idx, keys: keys, counts: counts, total: total }
+    }
+    function findAt(c: any, cursor: number): any {
+        const none = { total: 0, cursor: 0, activeRow: -1, activeKey: -1, activeOcc: -1 }
+        if (!c || !c.total) return none
+        const cur = (((Number(cursor) || 0) % c.total) + c.total) % c.total
+        let acc = 0
+        for (let k = 0; k < c.counts.length; k++) {
+            if (cur < acc + c.counts[k]) {
+                return { total: c.total, cursor: cur, activeRow: c.idx[k], activeKey: c.keys[k], activeOcc: cur - acc }
+            }
+            acc += c.counts[k]
+        }
+        return none
+    }
+    // Highlight case-insensitive non-overlapping occurrences of needle in plain text.
+    function highlightHtml(text: string, needle: string, activeOcc: number): string {
+        const raw = String(text || "")
+        const q = String(needle || "").trim().toLowerCase()
+        if (q.length < 2 || raw == "") return escHtml(raw)
+        const low = raw.toLowerCase()
+        let out = "", pos = 0, occ = 0, at = low.indexOf(q)
+        while (at >= 0) {
+            if (at > pos) out += escHtml(raw.slice(pos, at))
+            const cls = occ === activeOcc ? "FindActive" : "FindHit"
+            out += "<span class='" + cls + "'>" + escHtml(raw.slice(at, at + q.length)) + "</span>"
+            pos = at + q.length
+            occ++
+            at = low.indexOf(q, pos)
+        }
+        if (pos < raw.length) out += escHtml(raw.slice(pos))
+        return out
+    }
+    function markTimeAt(marks: any, offset: number): number {
+        if (!Array.isArray(marks) || marks.length == 0) return 0
+        let t = 0
+        for (let i = 0; i < marks.length; i++) {
+            const m = marks[i]
+            if (Array.isArray(m) && m.length >= 2 && m[0] <= offset) t = Number(m[1]) || 0
+        }
+        return t
+    }
+    function failedEntries(failed: any): string[] {
+        if (!failed || typeof failed != "object") return []
+        const out: string[] = []
+        for (const k of Object.keys(failed)) out.push(k + " failed: " + failed[k])
+        return out
+    }
+    function cutReasonSuffix(reason: string): string {
+        let s = ""
+        if (reason.indexOf("tic") >= 0) s += "  (tic)"
+        if (reason.indexOf("unsaid") >= 0) s += "  (not in the audio)"
+        return s
+    }
+    }
+
+// ── Inline text styles for Find matches ─────────────────────────────────────
+
+style FindHit [ textColor = #9A5B00, fontWeight = semibold ]
+style FindActive [ textColor = #1D4ED8, fontWeight = bold, underline = true ]
+
+
+// ── The shape of the data ───────────────────────────────────────────────────
+
+schema TranscriptRow [ status: string, model?: string, prompt?: string, duration_s?: number, finished_at?: string ]
+schema LastCut [ ids[]: number, text: string, unheard?: boolean, crammed?: boolean ]
+schema Reading [ ids[]: number, text: string, heard: string, agreed: number, swap?: boolean,
+    t0: number, t1: number, times?: any, after?: number, key: string,
+    ht0?: number, ht1?: number, playable: boolean, was: string, now: string, by: string ]
+schema Para [ para: number, text: string, kept: number, cut: number, ticsCut: number, ticsKept: number,
+    v: string, av?: string, key: string, suspect?: boolean, other?: number,
+    readings[]?: Reading, lastCut?: LastCut ]
+schema ParasWrap [ items[]: Para ]
+
+schema TextDoc [ text: string, keptWords: number, cutWords: number,
+    canUndo: boolean, canRedo: boolean, undoLabel: string, redoLabel: string ]
+schema CutSpan [ para: number, unheard?: boolean, crammed?: boolean, ids[]: number,
+    text: string, t0: number, t1: number, reason: string, unaligned?: boolean ]
+schema CutList [ spans[]: CutSpan, keptSecs: number, cutSecs: number, unaligned?: number ]
+
+schema EngineAvail [ name: string, label: string ]
+schema Hearing [ engine: string, done_s?: number, duration_s?: number ]
+schema OpinionList [ engines[]: string, available[]: EngineAvail, hearing?: Hearing,
+    queued[]?: string, failed?: any ]
+schema TransProgress [ done_s?: number, duration_s?: number ]
+schema OpinionProgress [ engine?: string, done_s?: number, duration_s?: number, queued[]?: string ]
+schema RepOffer [ para: number, before: string, places: number, paragraphs: number, error?: string ]
+schema FindPlace [ total: number, cursor: number, activeRow: number, activeKey: number, activeOcc: number ]
+schema Landing [ target: number, by: string ]
+schema PendingPlay [ para: number, play: boolean, caret?: number, oldText?: string, from?: number, to?: number ]
+schema PendingSeek [ para: number, t: number, seq: number ]
+schema NoPlayData [ now: string, at: string ]
+schema StepResp [ para?: number, ignored?: number ]
+schema ReplaceResp [ places?: number, paragraphs?: number, replaced?: number, error?: string ]
+
+
+// ── Icons ───────────────────────────────────────────────────────────────────
+
+class InfoIcon extends Icon [
+    draw(d: DrawContext) {
+        d.scale(unit, unit)
+        d.strokeStyle = ink
+        d.fillStyle = ink
+        d.lineWidth = weight / unit
+        d.lineCap = "round"
+        d.beginPath()
+        d.arc(8, 8, 6.2, 0, 6.3)
+        d.stroke()
+        d.beginPath()
+        d.moveTo(8, 7); d.lineTo(8, 11.5)
+        d.stroke()
+        d.beginPath()
+        d.arc(8, 4.8, 0.9, 0, 6.3)
+        d.fill()
+        }
+    ]
+
+
+// ── Small controls ──────────────────────────────────────────────────────────
+
+class OutlinedButton extends Button [ height = 28, fontSize = 13,
+    fill = { hovered ? provided("theme").controlHovered : null },
+    stroke = { Stroke(1, provided("theme").line) }
+    ]
+
+
+class GhostButton extends Button [ height = 24, fontSize = 13, padH = 8,
+    fill = { hovered ? provided("theme").controlHovered : null },
+    stroke = null
+    ]
+
+
+// Row buttons inside replicated rows (CutRow, ReadingRow, ParaRow): Control
+// wrappers with no inner TextLabel, so each use site supplies its own TextLabel
+// template and the runtime's row-plan never shares one button's label across
+// sibling buttons in the same row.
+
+class RowGhost extends Control [ height = 24, padding = [0, 8, 0, 8], cornerRadius = 4,
+    fill = { hovered ? provided("theme").controlHovered : null },
+    layout: SimpleLayout [ axis = x, align = center ]
+    ]
+
+
+class RowOutlined extends Control [ height = 24, padding = [0, 8, 0, 8], cornerRadius = 4,
+    fill = { hovered ? provided("theme").controlHovered : null },
+    stroke = { Stroke(1, provided("theme").line) },
+    layout: SimpleLayout [ axis = x, align = center ]
+    ]
+
+
+class LinkText extends Control [ height = 20,
+    text: string = "",
+    href: string = "",
+    link = { classroot.href },
+    accessibilityLabel = { text },
+    TextLabel [ fontSize = 14, wrap = false, text = { classroot.text },
+        textColor = { provided("theme").linkColor }, underline = { classroot.hovered } ]
+    ]
+
+
+// The Find bar (components/FindBar.xmlui, matching declare/final/app.declare).
+
+class FindBar [ height = 28,
+    placeholder: string = "Find…",
+    matchCount: number = 0,
+    current: number = 0,
+    showCount: boolean = false,
+    needleChange(v: string) { },
+    step(d: number) { },
+    layout: SimpleLayout [ axis = x, spacing = 8, align = center ],
+    field: TextInput [ width = 256, height = 28, fontSize = 13, placeholder = { classroot.placeholder },
+        accessibilityLabel = { classroot.placeholder },
+        spellcheck = false,
+        value = { classroot.needle },
+        commit(v: string) { classroot.needle = v; classroot.needleChange(v) }
+        ],
+    needle: string = "",
+    clearBtn: GhostButton [ label = "✕", height = 24, disabled = { classroot.needle == "" },
+        tooltipLabel = "Clear find", accessibilityLabel = "Clear find",
+        onClick() { classroot.needle = ""; classroot.needleChange("") }
+        ],
+    firstBtn: OutlinedButton [ label = "⤒", height = 24, padH = 6,
+        tooltipLabel = "First match", accessibilityLabel = "First match",
+        disabled = { !(classroot.matchCount > 0 && classroot.current > 0) },
+        onClick() { classroot.step(-classroot.current) }
+        ],
+    prevBtn: OutlinedButton [ label = "▲", height = 24, padH = 6,
+        tooltipLabel = "Previous match", accessibilityLabel = "Previous match",
+        disabled = { !(classroot.matchCount > 0 && classroot.current > 0) },
+        onClick() { classroot.step(-1) }
+        ],
+    nextBtn: OutlinedButton [ label = "▼", height = 24, padH = 6,
+        tooltipLabel = "Next match", accessibilityLabel = "Next match",
+        disabled = { !(classroot.matchCount > 0 && classroot.current < classroot.matchCount - 1) },
+        onClick() { classroot.step(1) }
+        ],
+    lastBtn: OutlinedButton [ label = "⤓", height = 24, padH = 6,
+        tooltipLabel = "Last match", accessibilityLabel = "Last match",
+        disabled = { !(classroot.matchCount > 0 && classroot.current < classroot.matchCount - 1) },
+        onClick() { classroot.step(classroot.matchCount - 1 - classroot.current) }
+        ],
+    count: Text [ fontSize = 13, wrap = false, numeralWidth = tabular,
+        visible = { classroot.showCount },
+        textColor = { provided("theme").textMuted },
+        text = { classroot.matchCount > 0 ? (classroot.current + 1) + " / " + classroot.matchCount : "No matches" } ]
+    ]
+
+
+// One second-opinion engine button in the left pane.
+
+class EngineButton [
+    engineName: string = { :name ?? "" },
+    engineLabel: string = { :label ?? "" },
+    OutlinedButton [ height = 24, fontSize = 12, padH = 8,
+        label = { "Hear with " + classroot.engineLabel },
+        disabled = { app.transProgress != null },
+        tooltipLabel = "Have this engine hear the whole recording once and list where it disagrees with the text",
+        onClick() { app.startOpinion(classroot.engineName) }
+        ]
+    ]
+
+
+// One cut span in the left pane's collapsible Cuts list.
+
+class CutRow [ width = 100%, padding = [4, 0, 4, 0],
+    firstId: number = { (:ids ?? [])[0] ?? -1 },
+    cutText: string = { :text ?? "" },
+    cutReason: string = { :reason ?? "" },
+    cutDur: string = { stamp((:t1 ?? 0) - (:t0 ?? 0)) },
+    expanded: boolean = { app.openCut == classroot.firstId },
+    isUnsaid: boolean = { classroot.cutReason.indexOf("unsaid") >= 0 },
+    display: string = { classroot.cutText + cutReasonSuffix(classroot.cutReason) },
+    layout: SimpleLayout [ axis = x, spacing = 8, align = start ],
+    Text [ width = 46, fontSize = 12, numeralWidth = tabular, wrap = false,
+        textColor = { provided("theme").textMuted }, text = { classroot.cutDur } ],
+    Text [ flexes = true, fontSize = 13, wrap = true,
+        maxLines = { classroot.expanded ? 0 : 2 },
+        text = { classroot.display } ],
+    leaveBtn: RowGhost [ visible = { !classroot.isUnsaid },
+        tooltipLabel = "Whisper’s words were wrong, not the audio: take them out of the text and leave the audio as it is",
+        press() { app.markUnsaid(:ids ?? []) },
+        TextLabel [ fontSize = 12, fontWeight = semibold, wrap = false, text = "Leave the audio" ]
+        ],
+    moreBtn: RowGhost [ visible = { classroot.cutText.length > 120 },
+        press() { app.toggleCut(classroot.firstId) },
+        TextLabel [ fontSize = 12, fontWeight = semibold, wrap = false, text = { classroot.expanded ? "Less" : "More" } ]
+        ]
+    ]
+
+
+// One "Other reading" offer inside the selected saved paragraph card.
+
+class ReadingRow [ width = 100%,
+    cardPara: number = -1,
+    rKey: string = { :key ?? "" },
+    rBy: string = { :by ?? "" },
+    rNow: string = { :now ?? "" },
+    rWas: string = { :was ?? "" },
+    rPlayable: boolean = { :playable ?? false },
+    rIds: number[] = { :ids ?? [] },
+    layout: WrappingLayout [ spacing = 6, rowSpacing = 4, align = center ],
+    Text [ fontSize = 13, textColor = { provided("theme").textMuted }, text = { classroot.rBy + " heard" } ],
+    Text [ fontSize = 13, fontWeight = semibold, text = { "“" + classroot.rNow + "”" } ],
+    Text [ fontSize = 13, textColor = { provided("theme").textMuted }, text = { "for “" + classroot.rWas + "”" } ],
+    playBtn: RowGhost [ visible = { classroot.rPlayable },
+        press() { app.playReading(classroot.cardPara, :@) },
+        TextLabel [ fontSize = 12, fontWeight = semibold, wrap = false, text = "Play" ]
+        ],
+    noPlayBtn: Control [ visible = { !classroot.rPlayable }, width = 22, height = 22, cornerRadius = 4,
+        accessibilityLabel = "Why there's no Play", tooltipLabel = "Why there's no Play",
+        fill = { hovered ? provided("theme").controlHovered : null },
+        press() { app.openNoPlay(classroot.cardPara, :@) },
+        InfoIcon [ x = center, y = center, iconSize = 14, ink = { provided("theme").textMuted } ]
+        ],
+    useBtn: RowGhost [
+        tooltipLabel = { classroot.rIds.length > 0 ? "Change the text to this reading (Undo takes it back)"
+            : "Add these words to the text, at the engines' times (Undo takes it back)" },
+        press() { app.useReading(classroot.cardPara, :@) },
+        TextLabel [ fontSize = 12, fontWeight = semibold, wrap = false, text = "Use this" ]
+        ],
+    leaveBtn: RowGhost [
+        tooltipLabel = "Keep the text as it is and stop offering this reading",
+        press() { app.leaveReading(classroot.cardPara, classroot.rKey) },
+        TextLabel [ fontSize = 12, fontWeight = semibold, wrap = false, text = "Leave it" ]
+        ]
+    ]
+
+
+// ── One paragraph card in the virtualized right-pane Table ──────────────────
+
+class ParaRow extends TableRow [ width = 100%, padding = [0, 0, 12, 0],
+    paraNum: number = { :para ?? -1 },
+    paraText: string = { :text ?? "" },
+    keptCount: number = { :kept ?? 0 },
+    cutCount: number = { :cut ?? 0 },
+    ticsCutCount: number = { :ticsCut ?? 0 },
+    ticsKeptCount: number = { :ticsKept ?? 0 },
+    lastCutObj: LastCut? = { :lastCut ?? null },
+    readingsList: Reading[] = { :readings ?? [] },
+    picked: boolean = { app.currentPara == classroot.paraNum },
+    isEditing: boolean = { classroot.picked && app.editing },
+    isPreparing: boolean = { app.isPreparingPara(classroot.paraNum) },
+    isPlayingHere: boolean = { classroot.picked && app.playerPlaying },
+    hasReplaceOffer: boolean = { classroot.picked && app.rep != null && app.rep.para == classroot.paraNum },
+    showReadings: boolean = { classroot.picked && !app.hasUnsavedEdit(classroot.paraNum, classroot.paraText) && classroot.readingsList.length > 0 },
+    showCutRow: boolean = { classroot.cutCount > 0 || classroot.ticsKeptCount > 0 || classroot.lastCutObj != null },
+    activeOccHere: number = { app.plan.activeKey == classroot.paraNum ? app.plan.activeOcc : -1 },
+    renderedHtml: string = { classroot.paraText == "" ? "" : highlightHtml(classroot.paraText, app.needle, classroot.activeOccHere) },
+    // Cut row note helper (keeps nested ? : out of constraints).
+    lastCutUnheard: boolean = { classroot.lastCutObj?.unheard ?? false },
+    lastCutCrammed: boolean = { classroot.lastCutObj?.crammed ?? false },
+    lastCutReason: string = {
+        classroot.lastCutUnheard ? ": the engines never heard these words, so the audio there is something else"
+            : classroot.lastCutCrammed ? ": whisper crammed these words into too little time" : ""
+        },
+    lastCutNote: string = {
+        classroot.lastCutObj == null ? "" : "cut “" + classroot.lastCutObj.text + "”" + classroot.lastCutReason
+        },
+
+    // Table.showRow() brings this row into being; once here, scroll it to the top.
+    landed: boolean = { app.landing != null && app.landing.target == rowIndex },
+    arrivedSeq: number = -1,
+    landingSeq: number = { classroot.landed ? app.landSeq : -1 },
+    trackChanges = ["landingSeq"],
+    onChange() { if (landed) afterSettle(() => this.arrive()) },
+    onInit() { if (landed) afterSettle(() => this.arrive()) },
+    arrive() {
+        if (!landed || arrivedSeq == app.landSeq) return
+        arrivedSeq = app.landSeq
+        this.scrollIntoView("start", false, 0)
+        app.landedAt(rowIndex)
+        },
+
+    card: View [ width = 100%, padding = 12, cornerRadius = 8,
+        fill = { classroot.picked ? app.cardSelectedBg : app.cardBg },
+        stroke = { classroot.isEditing ? Stroke(1, provided("theme").accent) : Stroke(1, Color.from("rgba(0, 0, 0, 0)")) },
+        onClick() {
+            if (!classroot.picked) app.selectPara(classroot.paraNum, "click")
+            },
+        layout: SimpleLayout [ axis = y, spacing = 6 ],
+
+        // Top row: paragraph text (read view or multiline editor) + optional × clear button.
+        topRow: View [ width = 100%,
+            layout: SimpleLayout [ axis = x, spacing = 6, align = start ],
+
+            // Read view: click 1 selects card; click 2 on already-selected card enters edit mode.
+            readWrap: View [ flexes = true, visible = { !classroot.isEditing }, padding = 6, cornerRadius = 4,
+                onClick() {
+                    if (!classroot.picked) app.selectPara(classroot.paraNum, "click")
+                    else app.beginEdit(classroot.paraNum, classroot.paraText)
+                    },
+                HTMLText [ width = 100%, visible = { classroot.paraText != "" }, fontSize = 14, lineHeight = 1.5,
+                    bodyColor = { provided("theme").text },
+                    textStyles = { {
+                        FindHit: { ...FindHit, textColor: app.dark ? 0xFBBF24 : 0x9A5B00 },
+                        FindActive: { ...FindActive, textColor: app.dark ? 0x60A5FA : 0x1D4ED8 }
+                        } },
+                    html = { classroot.renderedHtml } ],
+                Text [ width = 100%, visible = { classroot.paraText == "" }, fontSize = 14,
+                    textColor = { provided("theme").textMuted }, text = "(all of this paragraph is cut)" ]
+                ],
+
+            // Edit view: mounted only while editing this paragraph.
+            editor: TextInput [ exists = { classroot.isEditing }, flexes = true,
+                multiline = true, wrap = true, fontSize = 14, padding = 6,
+                placeholder = "(all of this paragraph is cut)",
+                accessibilityLabel = { "Paragraph " + classroot.paraNum },
+                fill = { provided("theme").background },
+                stroke = { Stroke(1, provided("theme").accent) },
+                value = { app.editDraft },
+                commit(v: string) { app.editDraft = v },
+                trackChanges = ["selectionStart", "selectionEnd"],
+                onChange() { app.editorSelectionChanged(classroot.paraNum, classroot.paraText, classroot.keptCount, this.text, this.selectionStart, this.selectionEnd) },
+                onInit() { afterSettle(() => Focus.focus(this)) },
+                onBlur() { app.blurEdit(classroot.paraNum, classroot.paraText) }
+                ],
+
+            clearBtn: RowGhost [ visible = { classroot.picked && classroot.keptCount > 0 },
+                padding = [0, 6, 0, 6],
+                accessibilityLabel = "Cut this whole paragraph",
+                tooltipLabel = "Cut this whole paragraph (Undo brings it back)",
+                press() { app.clearPara(classroot.paraNum, classroot.keptCount) },
+                TextLabel [ fontSize = 13, fontWeight = semibold, wrap = false, text = "×" ]
+                ]
+            ],
+
+        // Selected card action line: Play / Pause / Preparing…, Replace everywhere…, edit hint.
+        actionRow: View [ width = 100%, visible = { classroot.picked },
+            layout: WrappingLayout [ spacing = 8, rowSpacing = 4, align = center ],
+            playBtn: RowGhost [ visible = { classroot.keptCount > 0 },
+                tooltipLabel = { classroot.isPreparing ? "Click to cancel" : "" },
+                press() { app.cardPlayClick(classroot.paraNum, classroot.paraText) },
+                TextLabel [ fontSize = 12, fontWeight = semibold, wrap = false,
+                    text = { classroot.isPreparing ? "Preparing…" : classroot.isPlayingHere ? "Pause" : "Play" } ]
+                ],
+            replaceBtn: RowGhost [ visible = { !classroot.hasReplaceOffer && app.selReplaceWord != "" },
+                tooltipLabel = { "Replace “" + app.selReplaceWord + "” in every paragraph" },
+                press() { app.offerReplace(classroot.paraNum, app.selReplaceWord) },
+                TextLabel [ fontSize = 12, fontWeight = semibold, wrap = false, text = "Replace everywhere…" ]
+                ],
+            Text [ fontSize = 12, textColor = { provided("theme").textMuted },
+                text = { classroot.isEditing ? "Editing · saves when you click outside" : "Click the text to edit" } ]
+            ],
+
+        // Inline Replace everywhere box (dry-run count + After input + Replace/Cancel).
+        replaceBox: View [ width = 100%, visible = { classroot.hasReplaceOffer }, padding = [4, 0, 2, 0],
+            layout: SimpleLayout [ axis = y, spacing = 6 ],
+            Text [ width = 100%, fontSize = 13, visible = { app.rep != null && (app.rep.error ?? "") == "" && app.rep.places > 0 },
+                text = { app.rep == null ? "" : "Replace “" + app.rep.before + "” (" + app.rep.places
+                    + (app.rep.places == 1 ? " place" : " places") + " in " + app.rep.paragraphs
+                    + (app.rep.paragraphs == 1 ? " paragraph" : " paragraphs") + ") with:" } ],
+            Text [ width = 100%, fontSize = 13, textColor = { provided("theme").textMuted },
+                visible = { app.rep != null && (app.rep.error ?? "") == "" && app.rep.places == 0 },
+                text = { app.rep == null ? "" : "No kept “" + app.rep.before + "” to replace (cut words are left alone)." } ],
+            Text [ width = 100%, fontSize = 13, textColor = { provided("theme").error },
+                visible = { app.rep != null && (app.rep.error ?? "") != "" },
+                text = { app.rep?.error ?? "" } ],
+            replaceForm: View [ width = 100%, visible = { app.rep != null && (app.rep.error ?? "") == "" && app.rep.places > 0 },
+                layout: SimpleLayout [ axis = x, spacing = 6, align = center ],
+                afterInput: TextInput [ exists = { classroot.hasReplaceOffer && app.rep != null && (app.rep.error ?? "") == "" && app.rep.places > 0 },
+                    width = 220, height = 28, fontSize = 13, placeholder = "After", accessibilityLabel = "Replace with",
+                    value = { app.repAfter },
+                    commit(v: string) { app.repAfter = v },
+                    onEnter() { app.submitReplace("enter") },
+                    onInit() { afterSettle(() => Focus.focus(this)) }
+                    ],
+                submitBtn: RowOutlined [
+                    press() { app.submitReplace("button") },
+                    TextLabel [ fontSize = 12, fontWeight = semibold, wrap = false, text = "Replace" ]
+                    ],
+                cancelBtn: RowGhost [
+                    press() { app.cancelReplace() },
+                    TextLabel [ fontSize = 12, fontWeight = semibold, wrap = false, text = "Cancel" ]
+                    ]
+                ],
+            closeBtn: RowGhost [ visible = { app.rep != null && ((app.rep.error ?? "") != "" || app.rep.places == 0) },
+                press() { app.rep = null },
+                TextLabel [ fontSize = 12, fontWeight = semibold, wrap = false, text = "Close" ]
+                ]
+            ],
+
+        // Cuts, tics, and lastCut row.
+        metaRow: View [ width = 100%, visible = { classroot.showCutRow },
+            layout: WrappingLayout [ spacing = 8, rowSpacing = 4, align = center ],
+            Text [ fontSize = 12, visible = { classroot.cutCount > 0 }, textColor = { provided("theme").textMuted },
+                text = { classroot.cutCount + " words cut" } ],
+            Text [ fontSize = 12, visible = { classroot.ticsCutCount > 0 }, textColor = { provided("theme").textMuted },
+                text = { "(" + classroot.ticsCutCount + (classroot.ticsCutCount == 1 ? " tic" : " tics") + ")" } ],
+            restoreTicsBtn: RowGhost [ visible = { classroot.ticsCutCount > 0 },
+                tooltipLabel = "Put back the fillers and stutters Elide tics cut in this paragraph",
+                press() { app.restoreTics(classroot.paraNum) },
+                TextLabel [ fontSize = 12, fontWeight = semibold, wrap = false, text = "Restore tics" ]
+                ],
+            elideTicsBtn: RowOutlined [ visible = { classroot.ticsKeptCount > 0 },
+                tooltipLabel = "Cut this paragraph's fillers and stutters, as one step Undo can take back",
+                press() { app.elideTics(classroot.paraNum) },
+                TextLabel [ fontSize = 12, fontWeight = semibold, wrap = false,
+                    text = { "Elide " + classroot.ticsKeptCount + (classroot.ticsKeptCount == 1 ? " tic" : " tics") } ]
+                ],
+            Text [ fontSize = 12, visible = { classroot.lastCutObj != null }, textColor = { provided("theme").textMuted },
+                text = { classroot.lastCutNote } ],
+            leaveAudioBtn: RowOutlined [ visible = { classroot.lastCutObj != null },
+                tooltipLabel = "Whisper's words were wrong, not the audio: take them out of the text and leave the audio as it is",
+                press() { if (classroot.lastCutObj != null) app.markUnsaid(classroot.lastCutObj.ids) },
+                TextLabel [ fontSize = 12, fontWeight = semibold, wrap = false, text = "Leave the audio" ]
+                ]
+            ],
+
+        // Other readings (on the selected saved card).
+        readingsBox: View [ width = 100%, visible = { classroot.showReadings },
+            layout: SimpleLayout [ axis = y, spacing = 4 ],
+            ReadingRow [ datapath = :readings[], identityKey = :key, cardPara = { classroot.paraNum } ]
+            ]
+        ]
+    ]
+
+
+// ── The app ─────────────────────────────────────────────────────────────────
+
+App [ appName = "Bram Studio · Workspace", minWidth = 640,
+    tone: string = { shellTone() },
+    dark: boolean = { app.tone == "dark" || (app.tone == "" && app.systemDark) },
+    theme = { app.dark ? SanFranciscoDark : SanFrancisco },
+    fill = { provided("theme").background },
+    textColor = { provided("theme").text },
+    fontFamily = { ["-apple-system", "system-ui", "Segoe UI", "Helvetica Neue", "sans-serif"] },
+
+    cardBg: Color = { app.dark ? 0x1F2D37 : 0xF3F6F9 },
+    cardSelectedBg: Color = { app.dark ? 0x1B3550 : 0xE8F1FC },
+
+    api: string = { studioApi() },
+    openSlug: string = { app.shell.openSlug },
+    sources: string[] = { app.shell.sources },
+    pickedSource: string = "",
+    source: string = { app.pickedSource != "" && app.sources.includes(app.pickedSource) ? app.pickedSource : (app.sources[0] ?? "") },
+    isVideo: boolean = { app.source != "" && !app.source.toLowerCase().endsWith(".mp3") },
+    q: string = { "source=" + encodeURIComponent(app.source) + (app.openSlug != "" ? "&p=" + encodeURIComponent(app.openSlug) : "") },
+    queryUrl: string = { app.api + "/query" + (app.openSlug != "" ? "?p=" + encodeURIComponent(app.openSlug) : "") },
+
+    // Query params on arrival (?para=&back=).
+    initPara: number = { pageNumber("para") },
+    backHref: string = { pageParam("back") },
+    jumped: boolean = false,
+
+    // ── Read DataSources
+
+    transcript: DataSource [ method = "POST", autoFetch = true, schema = TranscriptRow[],
+        url = { app.source == "" ? "" : app.queryUrl },
+        body = { { sql: "SELECT status, model, prompt, duration_s, finished_at FROM transcripts WHERE source = ?", params: [app.source] } } ],
+    transcriptRow: TranscriptRow? = { (app.transcript.value ?? [])[0] ?? null },
+    transcribed: boolean = { (app.transcriptRow?.status ?? "") == "done" },
+    transcribeModel: string = { cleanModel(app.shell.settings.value?.transcribeModelInUse ?? "") },
+    transcriptModelClean: string = { cleanModel(app.transcriptRow?.model ?? "") },
+
+    textDoc: DataSource [ autoFetch = true, schema = TextDoc,
+        url = { !app.transcribed ? "" : app.api + "/transcripts/text?" + app.q } ],
+    paras: DataSource [ autoFetch = true, schema = Para[],
+        url = { !app.transcribed ? "" : app.api + "/transcripts/paras?" + app.q },
+        onLoad() { app.handleParasLoaded() }
+        ],
+    cutList: DataSource [ autoFetch = true, schema = CutList,
+        url = { !app.transcribed ? "" : app.api + "/transcripts/cuts?" + app.q },
+        onLoad() { app.handleCutsLoaded() }
+        ],
+    opinionList: DataSource [ autoFetch = true, schema = OpinionList,
+        url = { !app.transcribed ? "" : app.api + "/transcripts/opinions?" + app.q } ],
+
+    allParas: Para[] = { app.paras.value ?? [] },
+    parasSet: Dataset [ schema = ParasWrap, contents = { { items: app.allParas } } ],
+
+    // Marks for the currently selected paragraph (re-fetched when currentPara or its av changes).
+    marks: DataSource [ autoFetch = true,
+        url = { !app.transcribed || app.currentPara < 0 ? ""
+            : app.api + "/transcripts/marks?source=" + encodeURIComponent(app.source) + "&para=" + app.currentPara + "&av=" + encodeURIComponent(app.followAv) },
+        onLoad() { app.handleMarksLoaded() }
+        ],
+    pendingMarksCaret: number = -1,
+    pendingMarksPara: number = -1,
+    handleMarksLoaded() {
+        if (pendingMarksPara == currentPara && pendingMarksCaret >= 0) {
+            const at = pendingMarksCaret
+            pendingMarksCaret = -1
+            pendingMarksPara = -1
+            const t = markTimeAt(marks.value, at)
+            queueSeek(currentPara, t)
+            logEvent(({ ev: "caret", para: currentPara, at: at, t: t }))
+            }
+        if (videoCmd != null && videoCmd.oldText != null) applyPlay("marks")
+        },
+
+    // Clip times for a reading's Play button.
+    clipTimesUrl: string = "",
+    clipTimesPara: number = -1,
+    clipTimesKey: string = "",
+    clipTimesS0: number = 0,
+    clipTimesS1: number = 0,
+    clipTimes: DataSource [ url = { app.clipTimesUrl },
+        onLoad() { app.handleClipTimesLoaded() },
+        onError() { app.handleClipTimesFailed() }
+        ],
+    playReading(para: number, r: Reading) {
+        const s0 = (r.ht0 ?? r.t0) - 0.5
+        const s1 = (r.ht1 ?? r.t1) + 0.5
+        clipTimesPara = para
+        clipTimesKey = r.key
+        clipTimesS0 = s0
+        clipTimesS1 = s1
+        clipTimesUrl = api + "/transcripts/cliptimes?source=" + encodeURIComponent(source) + "&para=" + para + "&t=" + s0 + "," + s1
+        clipTimes.fetch()
+        },
+    handleClipTimesLoaded() {
+        const c = clipTimes.value as any
+        const ok = Array.isArray(c) && c.length == 2 && c[0] != null && Number(c[1]) > Number(c[0])
+        const start = ok ? Number(c[0]) : -1
+        const end = ok ? Number(c[1]) : -1
+        videoCmd = ok ? ({ para: clipTimesPara, play: true, from: start, to: end }) : ({ para: clipTimesPara, play: true })
+        applyPlay("card")
+        logEvent(({ ev: "reading", act: "play", para: clipTimesPara, key: clipTimesKey, src: [clipTimesS0, clipTimesS1], from: ok ? start : null, to: ok ? end : null }))
+        },
+    handleClipTimesFailed() {
+        videoCmd = ({ para: clipTimesPara, play: true })
+        applyPlay("card")
+        },
+
+    // ── Write DataSources
+
+    startTransBody: object = { {} },
+    startTrans: DataSource [ url = { app.api + "/transcripts/start" }, method = "POST", body = { app.startTransBody },
+        onError() { app.transProgress = null; app.toast.say("Transcribe failed.") }
+        ],
+    transProgress: TransProgress? = null,
+    transcribe() {
+        startTransBody = ({ source: source })
+        transProgress = ({ done_s: 0, duration_s: 0 })
+        startTrans.fetch()
+        },
+
+    editBody: object = { {} },
+    savingPara: number = -1,
+    savingOldText: string = "",
+    editPost: DataSource [ url = { app.api + "/transcripts/edit" }, method = "POST", schema = StepResp, body = { app.editBody },
+        onLoad() {
+            const ig = app.editPost.value?.ignored ?? 0
+            if (ig > 0) app.toast.say(ig + (ig == 1 ? " typed word has" : " typed words have") + " no audio, so " + (ig == 1 ? "it was" : "they were") + " left out.")
+            },
+        onError() {
+            app.savingPara = -1
+            app.savingOldText = ""
+            if (app.videoCmd != null && app.videoCmd.oldText != null) app.videoCmd = null
+            app.logEvent(({ ev: "text-change-error", path: "/transcripts/edit", message: app.editPost.failure }))
+            app.toast.say("Couldn’t save paragraph edit.")
+            }
+        ],
+    savePara(para: number, text: string, oldText: string) {
+        savingPara = para
+        savingOldText = oldText
+        editBody = ({ source: source, para: para, text: text })
+        editPost.fetch()
+        },
+
+    undoPost: DataSource [ url = { app.api + "/transcripts/undo" }, method = "POST", schema = StepResp,
+        body = { { source: app.source } },
+        onLoad() {
+            const p = app.undoPost.value?.para ?? -1
+            if (p >= 0) app.landParaNum(p, "undo")
+            },
+        onError() { app.toast.say("Undo failed.") }
+        ],
+    redoPost: DataSource [ url = { app.api + "/transcripts/redo" }, method = "POST", schema = StepResp,
+        body = { { source: app.source } },
+        onLoad() {
+            const p = app.redoPost.value?.para ?? -1
+            if (p >= 0) app.landParaNum(p, "redo")
+            },
+        onError() { app.toast.say("Redo failed.") }
+        ],
+    undoText() { undoPost.fetch() },
+    redoText() { redoPost.fetch() },
+
+    elideBody: object = { {} },
+    elidePost: DataSource [ url = { app.api + "/transcripts/elide" }, method = "POST", body = { app.elideBody },
+        onError() { app.toast.say("Elide tics failed.") }
+        ],
+    elideTics(para: number) { elideBody = ({ source: source, para: para }); elidePost.fetch() },
+
+    restoreBody: object = { {} },
+    restorePost: DataSource [ url = { app.api + "/transcripts/restore" }, method = "POST", body = { app.restoreBody },
+        onError() { app.toast.say("Restore tics failed.") }
+        ],
+    restoreTics(para: number) { restoreBody = ({ source: source, para: para, reason: "tic" }); restorePost.fetch() },
+
+    unsaidBody: object = { {} },
+    unsaidPost: DataSource [ url = { app.api + "/transcripts/unsaid" }, method = "POST", body = { app.unsaidBody },
+        onError() { app.toast.say("Leave the audio failed.") }
+        ],
+    markUnsaid(ids: number[]) { unsaidBody = ({ source: source, ids: ids, unsaid: true }); unsaidPost.fetch() },
+
+    // Replace everywhere (dry-run then submit).
+    rep: RepOffer? = null,
+    repAfter: string = "",
+    repDryPara: number = -1,
+    repDryBefore: string = "",
+    repDryBody: object = { {} },
+    replaceDryPost: DataSource [ url = { app.api + "/transcripts/replace" }, method = "POST", schema = ReplaceResp, body = { app.repDryBody },
+        onLoad() {
+            const r = app.replaceDryPost.value
+            const places = r?.places ?? 0
+            const paragraphs = r?.paragraphs ?? 0
+            app.rep = ({ para: app.repDryPara, before: app.repDryBefore, places: places, paragraphs: paragraphs })
+            app.logEvent(({ ev: "replace-offer", para: app.repDryPara, text: app.repDryBefore, places: places, paragraphs: paragraphs }))
+            },
+        onError() {
+            app.rep = ({ para: app.repDryPara, before: app.repDryBefore, places: 0, paragraphs: 0, error: "Could not count replacements." })
+            }
+        ],
+    offerReplace(para: number, before: string) {
+        repDryPara = para
+        repDryBefore = before
+        repAfter = ""
+        repDryBody = ({ source: source, before: before, after: "", dryRun: true })
+        replaceDryPost.fetch()
+        },
+    repApplyPara: number = -1,
+    repApplyBefore: string = "",
+    repApplyAfter: string = "",
+    repApplyBody: object = { {} },
+    replaceApplyPost: DataSource [ url = { app.api + "/transcripts/replace" }, method = "POST", schema = ReplaceResp, body = { app.repApplyBody },
+        onLoad() {
+            const r = app.replaceApplyPost.value
+            const replaced = r?.replaced ?? 0
+            const places = r?.places ?? 0
+            const paragraphs = r?.paragraphs ?? 0
+            app.logEvent(({ ev: "replace", para: app.repApplyPara, before: app.repApplyBefore, after: app.repApplyAfter, replaced: replaced, places: places }))
+            if (replaced > 0) {
+                app.toast.say("Replaced " + replaced + (replaced == 1 ? " word" : " words") + " in "
+                    + paragraphs + (paragraphs == 1 ? " paragraph" : " paragraphs"))
+            } else {
+                app.toast.say("Every “" + app.repApplyBefore + "” already reads “" + app.repApplyAfter + "”")
+            }
+            app.rep = null
+            app.selText = ""
+            app.repAfter = ""
+            },
+        onError() { app.toast.say("Replace failed.") }
+        ],
+    submitReplace(how: string) {
+        if (rep == null) return
+        const after = repAfter.trim()
+        logEvent(({ ev: "replace-submit", para: rep.para, how: how, before: rep.before, after: after }))
+        if (after == "") {
+            toast.say("Type what to replace “" + rep.before + "” with")
+            return
+            }
+        repApplyPara = rep.para
+        repApplyBefore = rep.before
+        repApplyAfter = after
+        repApplyBody = ({ source: source, before: rep.before, after: after })
+        replaceApplyPost.fetch()
+        },
+    cancelReplace() {
+        if (rep != null) logEvent(({ ev: "replace-cancel", para: rep.para, text: rep.before }))
+        rep = null
+        repAfter = ""
+        },
+
+    // Readings: Use this / Leave it.
+    correctBody: object = { {} },
+    correctPost: DataSource [ url = { app.api + "/transcripts/correct" }, method = "POST", body = { app.correctBody },
+        onError() { app.toast.say("Applying reading failed.") }
+        ],
+    useReading(para: number, r: Reading) {
+        correctBody = ({ source: source, ids: r.ids, words: r.heard.split(" "), times: r.times ?? null, after: r.after ?? null })
+        correctPost.fetch()
+        logEvent(({ ev: "reading", act: "use", para: para, key: r.key }))
+        },
+    leaveBody: object = { {} },
+    leaveReadingPost: DataSource [ url = { app.api + "/transcripts/reading/leave" }, method = "POST", body = { app.leaveBody },
+        onError() { app.toast.say("Leaving reading failed.") }
+        ],
+    leaveReading(para: number, key: string) {
+        leaveBody = ({ source: source, key: key })
+        leaveReadingPost.fetch()
+        logEvent(({ ev: "reading", act: "leave", para: para, key: key }))
+        },
+
+    // No-play info dialog.
+    noPlayData: NoPlayData? = null,
+    openNoPlay(para: number, r: Reading) {
+        const s = Math.max(0, Math.round(r.ht0 ?? 0))
+        const at = Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0")
+        noPlayData = ({ now: r.now, at: at })
+        logEvent(({ ev: "reading", act: "no-play-info", para: para, key: r.key }))
+        },
+
+    // Second opinion start / stop.
+    opinionProgress: OpinionProgress? = null,
+    opinionStartBody: object = { {} },
+    opinionStartPost: DataSource [ url = { app.api + "/transcripts/opinion" }, method = "POST", body = { app.opinionStartBody },
+        onLoad() { app.opinionList.fetch() },
+        onError() { app.opinionProgress = null; app.toast.say("Second opinion failed to start.") }
+        ],
+    opinionStopPost: DataSource [ url = { app.api + "/transcripts/opinion/stop" }, method = "POST",
+        body = { { source: app.source } },
+        onError() { app.toast.say("Stop second opinion failed.") }
+        ],
+    startOpinion(engine: string) {
+        opinionStartBody = engine != "" ? ({ source: source, engine: engine }) : ({ source: source })
+        opinionProgress = ({ engine: engine != "" ? engine : "all", done_s: 0, duration_s: 0, queued: [] })
+        opinionStartPost.fetch()
+        },
+    stopOpinion() { opinionStopPost.fetch() },
+
+    hearFromServer: OpinionProgress? = {
+        app.opinionList.value?.hearing == null ? null : ({
+            engine: app.opinionList.value.hearing.engine,
+            done_s: app.opinionList.value.hearing.done_s ?? 0,
+            duration_s: app.opinionList.value.hearing.duration_s ?? 0,
+            queued: app.opinionList.value.queued ?? []
+            })
+        },
+    hearNow: OpinionProgress? = {
+        app.opinionProgress != null && (app.opinionProgress.engine ?? "") != "" ? app.opinionProgress : app.hearFromServer
+        },
+    hearableEngines: EngineAvail[] = {
+        (app.opinionList.value?.available ?? []).filter((a) => {
+            const h = app.hearNow
+            if (h == null) return true
+            return a.name != (h.engine ?? "") && !(h.queued ?? []).includes(a.name)
+            })
+        },
+    hearableSet: Dataset [ contents = { { items: app.hearableEngines } } ],
+    hearNowText: string = {
+        app.hearNow == null ? "" : "hearing " + (app.hearNow.engine ?? "") + "…"
+            + ((app.hearNow.duration_s ?? 0) > 0 ? " " + stamp(app.hearNow.done_s ?? 0) + " of " + stamp(app.hearNow.duration_s ?? 0) : "")
+        },
+    hearQueuedText: string = {
+        app.hearNow != null && (app.hearNow.queued ?? []).length > 0 ? "then " + (app.hearNow.queued ?? []).join(", ") : ""
+        },
+    hearLine: string = {
+        app.opinionList.value == null ? "" : [
+            "heard by " + (app.opinionList.value.engines.length > 0 ? app.opinionList.value.engines.join(", ") : "none"),
+            app.hearNowText,
+            app.hearQueuedText,
+            ...failedEntries(app.opinionList.value.failed)
+            ].filter((x) => x != "").join(" · ")
+        },
+
+    // Queued /podcast/log POSTs.
+    logBody: object = { {} },
+    logQueue: object[] = [],
+    logBusy: boolean = false,
+    log: DataSource [ url = { app.api + "/podcast/log" }, method = "POST", body = { app.logBody },
+        onLoad() { app.logBusy = false; app.sendLog() },
+        onError() { app.logBusy = false; app.sendLog() }
+        ],
+    logEvent(b: object) { logQueue = [...logQueue, b]; sendLog() },
+    sendLog() {
+        if (logBusy || logQueue.length == 0) return
+        logBusy = true
+        logBody = logQueue[0]
+        logQueue = logQueue.slice(1)
+        log.fetch()
+        },
+    toast: Toast [ ],
+
+    // ── Live EventStream (/events)
+
+    events: EventStream [ url = { app.source == "" ? "" : app.api + "/events" }, active = { app.source != "" }, retry = 2,
+        onMessage(e: StreamMessage) {
+            let m: any = null
+            try { m = JSON.parse(e.data) } catch { return }
+            if (m == null) return
+            if (m.transcribing != null) {
+                if (m.transcribing == app.source) app.transProgress = ({ done_s: m.done_s ?? 0, duration_s: m.duration_s ?? 0 })
+            } else if (m.changed == "transcripts") {
+                app.transProgress = null
+                app.transcript.fetch(); app.textDoc.fetch(); app.cutList.fetch(); app.paras.fetch(); app.opinionList.fetch()
+            } else if (m.changed == "speakers") {
+                app.paras.fetch()
+            } else if (m.changed == "readings") {
+                app.paras.fetch()
+            } else if (m.changed == "words") {
+                app.textDoc.fetch(); app.cutList.fetch(); app.paras.fetch(); app.opinionList.fetch()
+            } else if (m.opinion != null && m.opinion == app.source) {
+                if (m.done || m.failed) {
+                    app.opinionProgress = null
+                    app.opinionList.fetch(); app.paras.fetch()
+                } else {
+                    app.opinionProgress = ({ engine: m.engine ?? "", done_s: m.done_s ?? 0, duration_s: m.duration_s ?? 0, queued: m.queued ?? [] })
+                }
+            }
+            }
+        ],
+
+    // ── Selection, editing, and card state
+
+    currentPara: number = -1,
+    editing: boolean = false,
+    editDraft: string = "",
+    lastCaret: number = -1,
+    selText: string = "",
+    selReplaceWord: string = { replaceText(app.selText) },
+
+    paraByNum(n: number) -> Para? { return app.allParas.find((p) => p.para == n) ?? null },
+    hasUnsavedEdit(para: number, savedText: string) -> boolean {
+        if (app.savingPara == para && savedText == app.savingOldText) return true
+        return app.currentPara == para && app.editing && app.editDraft != savedText
+        },
+    isPreparingPara(para: number) -> boolean {
+        return app.videoCmd != null && app.videoCmd.para == para && app.videoCmd.oldText != null
+        },
+
+    cardState: string = { app.currentPara < 0 ? "none" : app.editing ? "editing" : "selected" },
+    selectPara(n: number, by: string) {
+        if (currentPara == n) return
+        const prev = currentPara
+        editing = false
+        selText = ""
+        rep = null
+        repAfter = ""
+        lastCaret = -1
+        videoSeek = null
+        stopAt = -1
+        currentPara = n
+        logEvent(({ ev: "current", para: n, by: by, readBack: n }))
+        if (prev >= 0) logEvent(({ ev: "card-state", para: prev, state: "none", was: "selected" }))
+        logEvent(({ ev: "card-state", para: n, state: "selected", was: "none" }))
+        },
+    deselectByOutside() {
+        logEvent(({ ev: "pane-click", hit: false, current: currentPara >= 0 ? currentPara : null }))
+        if (currentPara < 0) return
+        const prev = currentPara
+        const was = editing ? "editing" : "selected"
+        editing = false
+        selText = ""
+        rep = null
+        repAfter = ""
+        lastCaret = -1
+        videoSeek = null
+        stopAt = -1
+        currentPara = -1
+        if (player.playing) player.playing = false
+        logEvent(({ ev: "card-state", para: prev, state: "none", was: was }))
+        logEvent(({ ev: "current", para: null, by: "outside", readBack: null }))
+        },
+    beginEdit(para: number, savedText: string) {
+        const fresh = currentPara != para
+        if (fresh) selectPara(para, "click")
+        editDraft = savedText
+        editing = true
+        selText = ""
+        logEvent(({ ev: "focus", para: para, draftLen: savedText.length, current: currentPara, fresh: fresh, editReady: true }))
+        logEvent(({ ev: "card-state", para: para, state: "editing", was: "selected" }))
+        },
+    blurEdit(para: number, savedText: string) {
+        if (!editing || currentPara != para) return
+        const changed = editDraft != savedText
+        logEvent(({ ev: "blur", para: para, draftLen: editDraft.length, textLen: savedText.length, changed: changed }))
+        if (changed) savePara(para, editDraft, savedText)
+        editing = false
+        logEvent(({ ev: "card-state", para: para, state: "selected", was: "editing" }))
+        },
+    clearPara(para: number, wordsCount: number) {
+        const saved = paraByNum(para)?.text ?? ""
+        logEvent(({ ev: "clear", para: para, words: wordsCount }))
+        editing = false
+        editDraft = ""
+        savePara(para, "", saved)
+        },
+    editorSelectionChanged(para: number, savedText: string, keptCount: number, textVal: string, start: number, end: number) {
+        if (!editing || currentPara != para) return
+        if (end > start) {
+            selText = textVal.slice(start, end)
+            lastCaret = start
+            return
+            }
+        selText = ""
+        lastCaret = start
+        if (textVal != savedText || keptCount <= 0) return
+        if (marks.loaded && Array.isArray(marks.value)) {
+            const t = markTimeAt(marks.value, start)
+            queueSeek(para, t)
+            logEvent(({ ev: "caret", para: para, at: start, t: t }))
+        } else {
+            pendingMarksPara = para
+            pendingMarksCaret = start
+            marks.fetch()
+        }
+        },
+
+    // ── Single media player (left pane)
+
+    followItem: Para? = { app.currentPara < 0 ? null : app.allParas.find((x) => x.para == app.currentPara && x.kept > 0) ?? null },
+    followPara: number = { app.followItem?.para ?? -1 },
+    followAv: string = { app.followItem == null ? "" : (app.followItem.av ?? app.followItem.v) },
+    followText: string = { app.followItem?.text ?? "" },
+    arriving: boolean = { !app.jumped && app.initPara >= 0 && (app.allParas.length == 0 || app.allParas.some((x) => x.para == app.initPara && x.kept > 0)) },
+
+    sourceUrl: string = { app.source != "" ? app.api + "/sources/" + encodeURIComponent(app.source) : "" },
+    fallbackMediaUrl: string = { app.arriving ? "" : app.sourceUrl },
+    mediaUrl: string = {
+        app.followItem != null
+            ? app.api + "/transcripts/play?source=" + encodeURIComponent(app.source) + "&para=" + app.followItem.para + "&v=" + encodeURIComponent(app.followAv)
+            : app.fallbackMediaUrl
+        },
+    posterUrl: string = {
+        app.followItem != null && app.isVideo
+            ? app.api + "/transcripts/poster?source=" + encodeURIComponent(app.source) + "&para=" + app.followItem.para + "&v=" + encodeURIComponent(app.followAv)
+            : ""
+        },
+    videoTarget: string = {
+        app.followItem != null ? "clip:" + app.followItem.para + ":" + app.followAv
+            : app.arriving ? "arriving" : "source"
+        },
+
+    player: Video = { app.body.leftPane.playerCard.video },
+    playerPlaying: boolean = { app.player.playing },
+    videoSeek: PendingSeek? = null,
+    seekSeq: number = 0,
+    videoCmd: PendingPlay? = null,
+    stopFrom: number = -1,
+    stopAt: number = -1,
+    loadedTarget: string = "",
+
+    queueSeek(para: number, t: number) {
+        seekSeq = seekSeq + 1
+        videoSeek = ({ para: para, t: t, seq: seekSeq })
+        applySeek("caret")
+        },
+    applySeek(why: string) {
+        const s = videoSeek
+        if (s == null || s.para != currentPara || followItem == null || loadedTarget != videoTarget) return
+        const before = player.position
+        player.position = s.t
+        logEvent(({ ev: "clock", why: why, para: s.para, to: s.t, video: before, drift: Math.round((before - s.t) * 1000) / 1000 }))
+        videoSeek = null
+        },
+    cardPlayClick(para: number, savedText: string) {
+        if (isPreparingPara(para)) {
+            videoCmd = null
+            return
+            }
+        if (!playerPlaying && hasUnsavedEdit(para, savedText)) {
+            const old = savingPara == para ? savingOldText : savedText
+            videoCmd = ({ para: para, play: true, caret: lastCaret >= 0 ? lastCaret : 0, oldText: old })
+            logEvent(({ ev: "play", why: "card", para: para, deferred: true, caret: lastCaret >= 0 ? lastCaret : null }))
+            return
+            }
+        videoCmd = ({ para: para, play: !playerPlaying })
+        applyPlay("card")
+        },
+    togglePlayer() {
+        if (mediaUrl == "") return
+        stopAt = -1
+        player.playing = !player.playing
+        },
+    applyPlay(why: string) {
+        const c = videoCmd
+        if (c == null || c.para != currentPara || followItem == null) return
+        if (c.oldText != null) {
+            if (followText == c.oldText || loadedTarget != videoTarget) return
+            if (!marks.loaded) { marks.fetch(); return }
+            videoCmd = null
+            const t = (c.caret ?? -1) >= 0 ? markTimeAt(marks.value, c.caret ?? 0) : 0
+            stopFrom = -1
+            stopAt = -1
+            player.position = t
+            player.playing = true
+            logEvent(({ ev: "play", why: why, para: currentPara, play: true, caret: c.caret ?? null, t: t }))
+            return
+            }
+        if (loadedTarget != videoTarget && !player.loaded) return
+        videoCmd = null
+        if (c.play && c.from != null) {
+            player.position = c.from
+            stopFrom = c.from
+            stopAt = c.to ?? -1
+        } else if (c.play) {
+            stopFrom = -1
+            stopAt = -1
+        }
+        player.playing = c.play
+        logEvent(({ ev: "play", why: why, para: currentPara, play: c.play, from: c.from ?? null, to: c.to ?? null }))
+        },
+
+    stopTimer: Time [ tick = 100, running = { app.player.playing && app.stopAt >= 0 },
+        onTick() {
+            if (app.stopAt >= 0 && app.player.position >= app.stopAt) {
+                const at = app.player.position
+                app.stopAt = -1
+                app.player.playing = false
+                app.logEvent(({ ev: "play-stop", para: app.currentPara, at: at }))
+                }
+            }
+        ],
+
+    // Watch media target, loaded state, and followText for deferred plays/seeks and logging.
+    // The runtime's element path (runtime/src/classes/media.ts, load()) leaves `loaded` true
+    // across a source change, so a watch on `loaded` alone fires once per page: the first clip
+    // armed loadedTarget and no later one did (2026-12-15, "pointing to word does not play",
+    // "an edit got stuck with Preparing…"). The metadata's `duration` write is the signal that
+    // the new source is in; it is watched too, and either arms the target. (Two sources of the
+    // same duration to the millisecond would miss; the fork's media class clearing `loaded`
+    // on every load is the proper fix, and the `loaded` branch takes over when it does.)
+    mediaWatch: View [ visible = false,
+        trackChanges = ["target", "loaded", "duration", "ftext"],
+        target: string = { app.videoTarget },
+        loaded: boolean = { app.player.loaded },
+        duration: number = { app.player.duration },
+        ftext: string = { app.followText },
+        onChange(e: ChangeEvent) {
+            for (const c of e.changed) {
+                if (c.name == "target") {
+                    app.loadedTarget = ""
+                    app.videoSeek = null
+                    app.stopAt = -1
+                    app.logEvent(({ ev: "video", was: c.previousValue, now: c.currentValue, view: "Edit text", reloading: !app.paras.loaded }))
+                } else if ((c.name == "loaded" || c.name == "duration") && app.player.loaded && app.loadedTarget != app.videoTarget) {
+                    app.loadedTarget = app.videoTarget
+                    app.applySeek("loaded")
+                    app.applyPlay("loaded")
+                } else if (c.name == "ftext") {
+                    if (app.savingPara == app.currentPara && app.followText != app.savingOldText) {
+                        app.savingPara = -1
+                        app.savingOldText = ""
+                        }
+                    app.applyPlay("saved")
+                }
+                }
+            }
+        ],
+
+    // ── Left-pane summaries & Cuts list
+
+    canUndo: boolean = { app.textDoc.value?.canUndo ?? false },
+    canRedo: boolean = { app.textDoc.value?.canRedo ?? false },
+    editKeptPart: string = {
+        app.textDoc.value == null ? "" : app.textDoc.value.keptWords + " words kept"
+            + (app.cutList.value != null ? ", " + stamp(app.cutList.value.keptSecs) + " long" : "")
+        },
+    editCutPart: string = {
+        app.textDoc.value != null && app.textDoc.value.cutWords > 0
+            ? "; " + app.textDoc.value.cutWords + " cut"
+                + (app.cutList.value != null ? " (" + stamp(app.cutList.value.cutSecs) + ")" : "")
+            : ""
+        },
+    editLine: string = { app.editKeptPart + app.editCutPart },
+    undoRedoLine: string = {
+        app.textDoc.value == null ? "" : [
+            app.textDoc.value.undoLabel != "" ? "Undo would " + app.textDoc.value.undoLabel : "",
+            app.textDoc.value.redoLabel != "" ? "Redo would " + app.textDoc.value.redoLabel : ""
+            ].filter((x) => x != "").join(" · ")
+        },
+    cutSpans: CutSpan[] = { app.cutList.value?.spans ?? [] },
+    cutsSummary: string = { "Cuts: " + app.cutSpans.length + ", " + stamp(app.cutList.value?.cutSecs ?? 0) },
+    cutsOpen: boolean = false,
+    cutsInitDone: boolean = false,
+    openCut: number = -1,
+    toggleCut(id: number) { openCut = openCut == id ? -1 : id },
+    handleCutsLoaded() {
+        if (cutsInitDone) return
+        cutsInitDone = true
+        cutsOpen = cutSpans.some((s) => s.reason.indexOf("unsaid") >= 0 || (s.unheard ?? false) || (s.crammed ?? false))
+        },
+
+    sourceMenu: Menu [
+        items = { app.sources.map((s) => ({ id: s, label: s, group: "src", checked: s == app.source })) },
+        picked(id: string) {
+            if (id != app.source) {
+                app.pickedSource = id
+                app.currentPara = -1
+                app.editing = false
+                app.transProgress = null
+                }
+            }
+        ],
+
+    // ── Find in paragraphs
+
+    findText: string = "",
+    needle: string = "",
+    findCursor: number = 0,
+    findPending: DelayHandle? = null,
+    counts: object = { findCounts(app.allParas, app.needle) },
+    plan: FindPlace = { findAt(app.counts, app.findCursor) },
+    findChanged(v: string) {
+        findText = v
+        if (findPending != null) findPending.cancel()
+        findPending = afterDelay(200, () => { app.findCursor = 0; app.needle = app.findText.trim(); app.findPending = null })
+        },
+    findStep(d: number) { const t = plan.total; findCursor = t > 0 ? ((plan.cursor + d) % t + t) % t : 0 },
+    findKey: string = { app.needle + "|" + app.plan.cursor + "|" + app.plan.total },
+    activeRow: number = { app.plan.activeRow },
+    finder: View [ visible = false,
+        trackChanges = ["key", "row"],
+        key: string = { app.findKey },
+        row: number = { app.activeRow },
+        onChange(e: ChangeEvent) {
+            for (const c of e.changed) {
+                if (c.name == "key") {
+                    if (app.needle.length >= 2) {
+                        app.logEvent(({ ev: "find", view: "workspace", q: app.needle,
+                            n: app.plan.total > 0 ? app.plan.cursor + 1 : 0, of: app.plan.total,
+                            row: app.plan.activeRow, key: app.plan.activeKey, occ: app.plan.activeOcc }))
+                        }
+                } else if (c.name == "row") {
+                    const k = app.plan.activeRow
+                    if (k >= 0) {
+                        const pk = app.plan.activeKey
+                        if (pk >= 0 && app.currentPara != pk) app.selectPara(pk, "find")
+                        app.land(k, "find")
+                        }
+                }
+                }
+            }
+        ],
+
+    // ── Landing a paragraph row via Table.showRow + arrive()
+
+    landing: Landing? = null,
+    landSeq: number = 0,
+    list: Table = { app.body.rightPane.paraList },
+    land(k: number, by: string) { landSeq = landSeq + 1; landing = ({ target: k, by: by }); list.showRow(k) },
+    landParaNum(p: number, by: string) {
+        const k = allParas.findIndex((x) => x.para == p)
+        if (k >= 0) land(k, by)
+        },
+    landedAt(k: number) {
+        if (landing == null || landing.target != k) return
+        landing = null
+        },
+    handleParasLoaded() {
+        if (savingPara >= 0) {
+            const p = paraByNum(savingPara)
+            if (p != null && p.text != savingOldText) {
+                savingPara = -1
+                savingOldText = ""
+                }
+            }
+        if (jumped || initPara < 0 || allParas.length == 0) return
+        const k = allParas.findIndex((x) => x.para == initPara)
+        if (k < 0) return
+        if (currentPara == initPara) { jumped = true; return }
+        currentPara = initPara
+        jumped = true
+        land(k, backHref != "" ? "final-transcript" : "return")
+        logEvent(({ ev: "current", para: initPara, by: backHref != "" ? "final-transcript" : "return" }))
+        },
+
+    // ── Layout: Shell, optional Back/Transcribe banner, then resizable Splitter
+
+    sideW: number = 420,
+    layout: SimpleLayout [ axis = y ],
+    shell: Shell [ page = "workspace", para = { app.currentPara }, fetchSettings = true ],
+
+    // Optional top strip for ← Back link or Transcribe button / progress.
+    topStrip: View [ width = 100%, padding = [6, 24, 2, 24],
+        visible = { app.backHref != "" || (app.source != "" && (app.transProgress != null || (app.transcript.loaded && !app.transcribed))) },
+        layout: SimpleLayout [ axis = y, spacing = 6 ],
+        backLink: LinkText [ visible = { app.backHref != "" }, text = "← Back to final transcript", href = { app.backHref } ],
+        transcribeBar: View [ visible = { app.source != "" && app.transProgress == null && app.transcript.loaded && !app.transcribed },
+            layout: SimpleLayout [ axis = x, spacing = 8, align = center ],
+            transcribeBtn: OutlinedButton [ label = "Transcribe",
+                tooltipLabel = { "whisper " + app.transcribeModel + "; change it in Settings" },
+                onClick() { app.transcribe() }
+                ]
+            ],
+        transcribeProgress: View [ visible = { app.transProgress != null },
+            layout: SimpleLayout [ axis = x, spacing = 10, align = center ],
+            ProgressBar [ width = 96, indeterminate = true, accessibilityLabel = "Transcribing" ],
+            Text [ fontSize = 13,
+                text = { "Transcribing " + app.source
+                    + ((app.transProgress?.duration_s ?? 0) > 0
+                        ? ": " + stamp(app.transProgress?.done_s ?? 0) + " of " + stamp(app.transProgress?.duration_s ?? 0)
+                        : "…") } ]
+            ]
+        ],
+
+    // Status lines when server is down or no project is open.
+    emptyBanner: View [ width = 100%, padding = [16, 24, 0, 24],
+        visible = { app.shell.projects.failed || (!app.shell.projects.failed && app.shell.projects.loaded && app.source == "") },
+        layout: SimpleLayout [ axis = y, spacing = 6 ],
+        Text [ visible = { app.shell.projects.failed }, textColor = { provided("theme").textMuted },
+            text = { "Studio’s server isn’t answering at " + app.api + ". Start it (./start.sh) and reload." } ],
+        Text [ visible = { !app.shell.projects.failed && app.shell.projects.loaded && app.source == "" }, textColor = { provided("theme").textMuted },
+            text = "No project is open. Choose one from the picker above." ]
+        ],
+
+    body: View [ width = 100%, flexes = true, visible = { app.source != "" },
+        layout: SimpleLayout [ axis = x, align = stretch ],
+
+        // ── Left pane: source picker, metadata, single player, second opinion, Undo/Redo, Cuts
+        leftPane: View [ width = { app.sideW }, scrolls = y, padding = [8, 12, 24, 24],
+            layout: SimpleLayout [ axis = y, spacing = 12 ],
+
+            sourcePick: OutlinedButton [ width = 100%, visible = { app.sources.length > 1 },
+                label = { app.source }, accessibilityLabel = "Recording source", menu = { app.sourceMenu } ],
+
+            transcriptMeta: Text [ width = 100%, fontSize = 13, textColor = { provided("theme").textMuted },
+                visible = { app.transcriptRow != null },
+                text = { app.transcriptRow == null ? ""
+                    : app.transcriptRow.status == "done"
+                        ? "Transcribed " + (app.transcriptRow.finished_at ?? "") + " with " + (app.transcriptRow.model ?? "")
+                        : "Transcript " + app.transcriptRow.status } ],
+
+            // Single Video / Audio player with poster and scrubber.
+            playerCard: View [ width = 100%, visible = { app.mediaUrl != "" }, cornerRadius = 8, padding = 8,
+                fill = { provided("theme").surface }, stroke = { Stroke(1, provided("theme").line) },
+                layout: SimpleLayout [ axis = y, spacing = 8 ],
+                posterBox: View [ width = 100%, height = { Math.round(this.width * 9 / 16) },
+                    visible = { app.isVideo && !app.player.loaded && app.posterUrl != "" },
+                    cornerRadius = 4, fill = 0x000000,
+                    poster: Image [ width = 100%, height = 100%, fit = contain, source = { app.posterUrl } ]
+                    ],
+                video: Video [ width = 100%, height = { app.isVideo && (app.player.loaded || app.posterUrl == "") ? Math.round(this.width * 9 / 16) : 0 },
+                    muted = false, fit = contain, source = { app.mediaUrl } ],
+                controls: View [ width = 100%,
+                    layout: SimpleLayout [ axis = x, spacing = 8, align = center ],
+                    playToggle: OutlinedButton [ height = 26, padH = 10,
+                        label = { app.player.playing ? "Pause" : "Play" },
+                        onClick() { app.togglePlayer() }
+                        ],
+                    scrub: View [ flexes = true, height = 20,
+                        seekFromX(px: number) {
+                            const dur = app.player.duration
+                            if (!(dur > 0) || width <= 0) return
+                            const t = Math.max(0, Math.min(dur, (px / width) * dur))
+                            if (app.stopAt >= 0 && (t < app.stopFrom - 0.05 || t > app.stopAt)) app.stopAt = -1
+                            app.player.position = t
+                            },
+                        onPointerDown(e: PointerEvent) { this.seekFromX(e.x) },
+                        onDrag(e: PointerEvent) { this.seekFromX(e.x) },
+                        track: View [ y = center, width = 100%, height = 6, cornerRadius = 3,
+                            fill = { provided("theme").line },
+                            bar: View [ height = 100%, cornerRadius = 3, fill = { provided("theme").accent },
+                                width = { app.player.duration > 0 ? parent.width * Math.min(1, Math.max(0, app.player.position / app.player.duration)) : 0 } ]
+                            ]
+                        ],
+                    timeReadout: Text [ fontSize = 12, numeralWidth = tabular, wrap = false,
+                        textColor = { provided("theme").textMuted },
+                        text = { stamp(app.player.position) + " / " + stamp(app.player.duration) } ]
+                    ],
+                Text [ width = 100%, fontSize = 12, textColor = { provided("theme").error },
+                    visible = { app.player.failed }, text = "The recording didn’t load." ]
+                ],
+
+            // Second opinion controls.
+            opinionSection: View [ width = 100%, visible = { app.transcribed && (app.transcriptRow?.model ?? "") != "" },
+                layout: WrappingLayout [ spacing = 8, rowSpacing = 6, align = center ],
+                opinionText: Text [ fontSize = 13, textColor = { provided("theme").textMuted },
+                    text = { "Transcribed by " + app.transcriptModelClean + (app.hearLine != "" ? " · " + app.hearLine : "") } ],
+                ProgressBar [ width = 64, indeterminate = true, visible = { app.hearNow != null },
+                    accessibilityLabel = "Hearing second opinion" ],
+                stopOpinionBtn: GhostButton [ visible = { app.hearNow != null }, label = "Stop",
+                    onClick() { app.stopOpinion() }
+                    ],
+                engineButtons: View [ datapath = { app.hearableSet.value },
+                    layout: WrappingLayout [ spacing = 6, rowSpacing = 4, align = center ],
+                    EngineButton [ datapath = :items[], identityKey = :name ]
+                    ],
+                hearAllBtn: OutlinedButton [ height = 24, fontSize = 12, padH = 8,
+                    visible = { app.hearableEngines.length > 1 },
+                    disabled = { app.transProgress != null },
+                    label = "Hear with all",
+                    onClick() { app.startOpinion("") }
+                    ]
+                ],
+
+            // Undo / Redo + stats + instructions.
+            editControls: View [ width = 100%, visible = { app.transcribed },
+                layout: SimpleLayout [ axis = y, spacing = 8 ],
+                undoRow: View [ layout: SimpleLayout [ axis = x, spacing = 8, align = center ],
+                    undoBtn: OutlinedButton [ label = "Undo", disabled = { !app.canUndo },
+                        onClick() { app.undoText() }
+                        ],
+                    redoBtn: OutlinedButton [ label = "Redo", disabled = { !app.canRedo },
+                        onClick() { app.redoText() }
+                        ]
+                    ],
+                editStats: Text [ width = 100%, fontSize = 13, textColor = { provided("theme").textMuted },
+                    text = { app.editLine } ],
+                Text [ width = 100%, fontSize = 13, textColor = { provided("theme").textMuted },
+                    text = "Each paragraph saves when you click outside it. Undo and Redo work across all paragraphs, newest first." ],
+                undoHint: Text [ width = 100%, fontSize = 13, textColor = { provided("theme").textMuted },
+                    visible = { app.undoRedoLine != "" }, text = { app.undoRedoLine } ]
+                ],
+
+            // Collapsible Cuts list.
+            cutsDisclosure: Disclosure [ width = 100%, visible = { app.transcribed },
+                label = { app.cutsSummary }, open <-> app.cutsOpen,
+                cutsItems: View [ width = 100%, datapath = { app.cutList.value },
+                    layout: SimpleLayout [ axis = y, spacing = 4 ],
+                    CutRow [ datapath = :spans[], identityKey = :t0 ]
+                    ]
+                ]
+            ],
+
+        split: Splitter [ value = { app.sideW }, min = 240, max = { Math.max(300, app.width - 360) },
+            accessibilityLabel = "Left pane width",
+            commit(v: number) { app.sideW = v }
+            ],
+
+        // ── Right pane: pinned FindBar above virtualized paragraph cards Table
+        rightPane: View [ flexes = true, padding = [8, 24, 8, 12],
+            layout: SimpleLayout [ axis = y, spacing = 8 ],
+
+            findBar: FindBar [ visible = { app.transcribed }, placeholder = "Find in paragraphs…",
+                matchCount = { app.plan.total }, current = { app.plan.cursor },
+                showCount = { app.findText.trim().length >= 2 },
+                needleChange(v: string) { app.findChanged(v) },
+                step(d: number) { app.findStep(d) }
+                ],
+
+            preTransMsg: Text [ width = 100%, fontSize = 14, textColor = { provided("theme").textMuted },
+                visible = { app.transcript.loaded && !app.transcribed },
+                text = { app.transProgress != null ? "Transcribing… the text appears here when it’s done."
+                    : "Not transcribed yet: click Transcribe, and the text to edit appears here." } ],
+
+            loadingMsg: Text [ width = 100%, fontSize = 14, textColor = { provided("theme").textMuted },
+                visible = { app.transcribed && !app.paras.loaded && !app.paras.failed },
+                text = "Loading paragraphs…" ],
+
+            parasErrorMsg: Text [ width = 100%, fontSize = 14, textColor = { provided("theme").error },
+                visible = { app.transcribed && app.paras.failed },
+                text = { "Couldn’t load paragraphs (" + app.paras.failure + ")." } ],
+
+            // Virtualized paragraph cards; clicking empty space inside the Table deselects.
+            paraList: Table [ width = 100%, flexes = true, visible = { app.transcribed }, selects = "none",
+                accessibilityLabel = "Paragraphs",
+                datapath = { app.parasSet.value },
+                onClick() { app.deselectByOutside() },
+                ParaRow [ datapath = :items[], identityKey = :para, virtualize = true ]
+                ]
+            ]
+        ],
+
+    // ── No-Play Info Dialog (readings outside the paragraph clip)
+
+    noPlayDialog: Dialog [ shown = { app.noPlayData != null },
+        commit(open: boolean) { if (!open) app.noPlayData = null },
+        title = "Why this reading has no Play",
+        accessibilityLabel = "Why this reading has no Play",
+        body: View [ width = 100%,
+            layout: SimpleLayout [ axis = y, spacing = 10 ],
+            Text [ width = 100%, fontSize = 14,
+                text = { app.noPlayData == null ? ""
+                    : "The other engines heard “" + app.noPlayData.now + "” at " + app.noPlayData.at
+                        + " in the recording. This paragraph’s clip doesn’t reach that far, so there is nothing in it to play." } ],
+            Text [ width = 100%, fontSize = 14,
+                text = "The clip’s edges come from whisper’s word times, which are often early, sometimes by several seconds. Here they end the paragraph before its last words are spoken." ],
+            Text [ width = 100%, fontSize = 14,
+                text = "You can still Use this or Leave it. Playing it will work once this transcript is timed by Word timing (Settings › Speech engines), which happens on its own when Word timing is installed." ],
+            View [ width = 100%,
+                layout: SimpleLayout [ axis = x ],
+                Spacer [ ],
+                GhostButton [ label = "Close", onClick() { app.noPlayData = null } ]
+                ]
+            ]
+        ]
+    ]

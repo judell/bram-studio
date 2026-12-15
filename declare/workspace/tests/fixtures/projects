@@ -1,0 +1,19 @@
+{
+  "open": "volts",
+  "name": "Volts: Electrotech and infotech",
+  "genre": "podcast",
+  "projects": [
+    {
+      "slug": "volts",
+      "name": "Volts: Electrotech and infotech",
+      "genre": "podcast",
+      "sources": ["electrotech-infotech.mp3"]
+    },
+    {
+      "slug": "demo",
+      "name": "Demo screencast",
+      "genre": "screencast",
+      "sources": ["demo.mp4"]
+    }
+  ]
+}

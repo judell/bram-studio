@@ -153,6 +153,7 @@ script [ host = browser ] {
 
 schema ShellProject [ slug: string, name: string, genre?: string, sources[]: string ]
 schema ShellProjects [ open?: string, projects[]: ShellProject ]
+schema ShellSettings [ finalTranscript?: string, workspace?: string, transcribeModelInUse?: string ]
 
 
 // ── The parts ───────────────────────────────────────────────────────────────
@@ -224,6 +225,8 @@ class ShellToneSwitch extends Control [
 
 class Shell [ width = 100%,
     page: string = "",
+    para: number = -1,
+    fetchSettings: boolean = false,
     api: string = { shellApi() },
 
     // ── XMLUI's colours in each tone (the header comment says where each was
@@ -243,6 +246,11 @@ class Shell [ width = 100%,
     // ── the records: the project list, fetched once; everything derives.
 
     projects: DataSource [ url = { classroot.api + "/projects" }, autoFetch = true, schema = ShellProjects ],
+    settings: DataSource [ url = { classroot.api == "." && !classroot.fetchSettings ? "" : classroot.api + "/settings" },
+        autoFetch = true, schema = ShellSettings ],
+    useDeclareWorkspace: boolean = { classroot.podcast && (classroot.settings.value?.workspace ?? "declare") != "xmlui" },
+    useDeclareFinal: boolean = { (classroot.settings.value?.finalTranscript ?? "declare") != "xmlui" },
+    paraSuffix: string = { classroot.para >= 0 ? "?para=" + classroot.para : "" },
     openSlug: string = { classroot.projects.value?.open ?? "" },
     project: ShellProject? = { (classroot.projects.value?.projects ?? []).find((p) => p.slug == classroot.openSlug) ?? null },
     genre: string = { classroot.project?.genre ?? "" },
@@ -358,16 +366,19 @@ class Shell [ width = 100%,
         visible = { classroot.projects.loaded && classroot.openSlug != "" },
         fill = { classroot.cNav },
         layout: SimpleLayout [ axis = x, spacing = 0, align = center ],
-        ShellTab [ label = "Workspace", href = "/", here = { classroot.page == "workspace" },
+        ShellTab [ label = "Workspace",
+            href = { (classroot.useDeclareWorkspace ? "/declare/workspace/" : "/") + (classroot.podcast ? classroot.paraSuffix : "") },
+            here = { classroot.page == "workspace" },
             textInk = { classroot.cText }, hereInk = { classroot.cLink } ],
         ShellTab [ label = "Raw transcript", visible = { classroot.podcast },
-            href = "/raw", here = { classroot.page == "raw" },
+            href = { "/raw" + classroot.paraSuffix }, here = { classroot.page == "raw" },
             textInk = { classroot.cText }, hereInk = { classroot.cLink } ],
         ShellTab [ label = { classroot.allAudio ? "Final audio" : "Final video" }, visible = { classroot.podcast },
-            href = "/final-video", here = { classroot.page == "final-video" },
+            href = { "/final-video" + classroot.paraSuffix }, here = { classroot.page == "final-video" },
             textInk = { classroot.cText }, hereInk = { classroot.cLink } ],
         ShellTab [ label = "Final transcript", visible = { classroot.podcast },
-            href = "/declare/final/", here = { classroot.page == "final" },
+            href = { (classroot.useDeclareFinal ? "/declare/final/" : "/final-transcript") + classroot.paraSuffix },
+            here = { classroot.page == "final" },
             textInk = { classroot.cText }, hereInk = { classroot.cLink } ],
         ShellTab [ label = "Exports", visible = { !classroot.podcast },
             href = "/exports", here = { classroot.page == "exports" },

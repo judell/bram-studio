@@ -1,0 +1,70 @@
+<!doctype html><html lang="en"><meta charset="utf-8">
+<title>Bram Studio · Workspace</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- The stored tone's page colour before anything paints (tone-before-boot, 2026-12-14):
+     localStorage "appTone", kept by XMLUI's App and the shell's switch; the system's
+     scheme with none stored. -->
+<script>
+  (function () {
+    var tone = "";
+    try { tone = JSON.parse(localStorage.getItem("appTone") || "null"); } catch (e) {}
+    if (tone !== "dark" && tone !== "light") tone = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+    var s = document.documentElement.style, dark = tone === "dark";
+    s.background = dark ? "#17232B" : "#F8FAFB";
+    s.color = dark ? "#F8FAFB" : "#17232B";
+    s.colorScheme = tone;
+  })();
+</script>
+<style>html{background:#F8FAFB;color:#17232B}html,body{margin:0;padding:0;height:100%}
+#loading{position:absolute;inset:1rem auto auto 1rem;font:1.2rem -apple-system,system-ui,"Segoe UI","Helvetica Neue",sans-serif}</style>
+<div id="loading" role="status">Loading the Workspace…</div>
+<div id="host"></div>
+<script src="/__shell/doorway.js" async onerror="this.remove()"></script>
+<script>
+  window.STUDIO_API = (function () {
+    try {
+      var x = new XMLHttpRequest();
+      x.open("GET", "/studio-port.json?t=" + Date.now(), false);
+      x.send();
+      if (x.status === 200) {
+        var port = JSON.parse(x.responseText).port;
+        if (port) return "http://127.0.0.1:" + port;
+      }
+    } catch (e) {}
+    return "http://127.0.0.1:8765";
+  })();
+</script>
+<script type="module">
+  const loading = document.getElementById("loading");
+  function parseStamp(line) {
+    if (typeof line !== "string" || !line.startsWith("// declare-source-sha256 ")) return null;
+    const parts = line.slice(25).trim().split(/\s+/);
+    if (parts.length < 2 || !/^[0-9a-f]{64}$/.test(parts[0])) return null;
+    return { hash: parts[0], paths: parts.slice(1) };
+  }
+  async function builtBundle() {
+    const bundle = await fetch("../dist/workspace.js");
+    if (!bundle.ok) return null;
+    const stamp = parseStamp((await bundle.text()).split("\n", 1)[0]);
+    if (stamp === null) return null;
+    const sources = await Promise.all(stamp.paths.map((p) => fetch(p)));
+    if (sources.some((r) => !r.ok)) return null;
+    const parts = await Promise.all(sources.map((r) => r.arrayBuffer()));
+    const bytes = new Uint8Array(parts.reduce((n, b) => n + b.byteLength, 0));
+    let at = 0;
+    for (const b of parts) { bytes.set(new Uint8Array(b), at); at += b.byteLength; }
+    const hash = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), (b) => b.toString(16).padStart(2, "0")).join("");
+    return hash === stamp.hash ? "../dist/workspace.js" : null;
+  }
+  try {
+    const engine = await builtBundle();
+    if (engine === null) throw new Error("dist/workspace.js is missing or behind its source");
+    const { default: boot } = await import(engine);
+    await boot({ main: "./app.declare" });
+    loading.remove();
+  } catch (error) {
+    loading.textContent = "The Workspace couldn’t start: its build is missing or behind its source. Run `node declare/build.mjs` from the repo root and reload.";
+    console.error(error);
+  }
+</script>
+</html>
