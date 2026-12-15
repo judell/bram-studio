@@ -939,18 +939,17 @@
            (the paragraphs aren't asked for until one is done). -->
       <Text when="{view === 'Edit text' &amp;&amp; transcript.loaded &amp;&amp; !transcribed()}" variant="secondary"
         value="{progress ? 'Transcribing… the text appears here when it’s done.' : 'Not transcribed yet: click Transcribe, and the text to edit appears here.'}" />
-      <VStack when="{view === 'Edit text' &amp;&amp; transcribed()}" gap="$space-2">
-        <!-- The Samples switch's hold (samples-toggle-holds-after-jump): the
-             re-render changes card heights, and the list reports its new
-             visible range. Then the marked card is put back where it was
-             (index.html studioPlaceCard, a labelled DOM workaround); not drawn,
-             scroll to it by index. Placing repeats on every report until one
-             barely moves it (settled) or after 6, since late reports from an
-             earlier toggle can place it before the re-render
-             (samples-hold-until-settled).
-             Right after a jump the cards above are only estimated, which is
-             when a timed restore used to lose it. -->
-        <List id="paraList" height="*" data="{paras}" idKey="key" dataRefreshMode="preserve-state"
+      <!-- The Samples switch's hold (samples-toggle-holds-after-jump): the
+           re-render changes card heights, and the list reports its new
+           visible range. Then the marked card is put back where it was
+           (index.html studioPlaceCard, a labelled DOM workaround); not drawn,
+           scroll to it by index. Placing repeats on every report until one
+           barely moves it (settled) or after 6, since late reports from an
+           earlier toggle can place it before the re-render
+           (samples-hold-until-settled).
+           Right after a jump the cards above are only estimated, which is
+           when a timed restore used to lose it. -->
+      <List id="paraList" when="{view === 'Edit text' &amp;&amp; transcribed()}" height="*" data="{paras}" idKey="key" dataRefreshMode="preserve-state"
           onVisibleRangeDidChange="(r) => {
             if (samplesHold === null) return;
             const h = samplesHold;
@@ -1368,9 +1367,8 @@
               value="⚠ Check joins flagged a join here: listen" />
           </VStack>
           </VStack>
-        </List>
-      </VStack>
-      <List id="transcriptList" when="{view === 'Transcript'}" data="{segments}"
+      </List>
+      <List id="transcriptList" when="{view === 'Transcript'}" height="*" data="{segments}"
         dataRefreshMode="preserve-state">
         <HStack verticalAlignment="start" gap="$space-2"
           backgroundColor="{$item.id === currentId ? '$color-primary-100' : ($item.id === rawPlace ? '$color-primary-50' : undefined)}">
