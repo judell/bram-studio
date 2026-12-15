@@ -103,9 +103,9 @@ otherwise quiet.
 | Shift-extend | 3 ms once, 115 ms once (the browser's selection grew; whether the page re-reported it is unverified) | 74 ms: 16,080 runs | 2.3 ms: 1,117 runs |
 | a word in another turn | 126 ms, one long task | 62 ms: 16,280 runs | 6.5 ms: 1,322 runs |
 | open a note | 50 ms (104 ms right after an add) | 35 ms the turn; 667 ms over the dialog's 113 motion turns, each repainting the chips beneath the scrim | 9.7 ms the turn; 63 ms over the same 113 turns |
-| a note added (the agent's `POST /notes/add`; the page refetches once) | **30–38 s**: 44 long tasks of about a second each, the dialog usable after 1.7 s and the page after 38 | 50 ms: `Dataset.contents` ×160, every row's items re-derived | 3.0 ms: 28 runs |
-| edit and save | **10 s**: 12–13 long tasks, visible after 7.2–7.8 s | 514 ms over 54 turns | 32 ms over 54 turns |
-| delete | **8–33 s**: 10–37 long tasks, the dialog gone after 4.8–25 s | 957 ms over 164 turns, the dialog's motion again | 74 ms over 164 turns |
+| a note added (the agent's `POST /notes/add`; the page refetches once) | **30–38 s** before `xmlui-final-notes-no-storm`: 44 long tasks of about a second each; **1.3 s** after it, in 3 tasks (one of a second) | 50 ms: `Dataset.contents` ×160, every row's items re-derived | 3.0 ms: 28 runs |
+| edit and save | **10 s** before: 12–13 long tasks; **1.4 s** after, visible at 2.0 s | 514 ms over 54 turns | 32 ms over 54 turns |
+| delete | **8–70 s** before: 10–57 long tasks; **1.3 s** after, in 3 tasks, the dialog gone at 1.4 s | 957 ms over 164 turns, the dialog's motion again | 74 ms over 164 turns |
 | a selection after those storms | 172 ms, as before them | — | — |
 | a provisional step | 930 ms: 5 long tasks, 2,837 DOM nodes added | 74 ms: 811 runs, the rows already built | 33 ms: 4,144 runs, 470 views built for the landed rows |
 | playback, 3 s (the Workspace's card Play there; the listen page's ticks here) | 70 ms in one long task while playing, 120 ms in two on Pause | — | 489 ms over 360 turns of 1/60 s ticks, half of them the shell's hidden progress bar's sweep |
@@ -126,22 +126,31 @@ beneath it). The listen page's paragraphs virtualize too, so 1,313 of
 15,900 chips are live under playback; the word-crossing tick's cost is
 `TextLabel.$style` on every live label, none of them changing.
 
-The notes. On the XMLUI page a note's arrival is the one thing that is
+The notes. On the XMLUI page a note's arrival was the one thing that was
 unusable: after `POST /notes/add` the page refetched `/notes` once and then
-re-rendered 44 times at about a second each, 38 s with the main thread
-pinned (30 s in an earlier run); after an edit's save 12–13 such tasks,
-10 s; after a delete 10–37, 8–33 s. The requests on the wire were one
-`GET /notes`, then `POST /query` and `GET /sources`, so the storm is the
-page's own re-rendering, not the server's. Once it ends the page is itself
-again (a selection 172 ms, an existing note's dialog 52 ms). The three
-measurements used a throwaway provisional note on turn 0's words 3–5,
-added by the API as the agent adds one, edited and deleted through the
-dialog; it is gone. The repo's traces recorded the same shape before
-`789760f` ("8,000 components re-rendered eight times per Accept"); which
-state change drives this round is for an Inspector trace (Settings' trace
-capture) to say, since the minified bundle names no function. Declare's
-page takes the same arrival in 3 ms virtualized, 50 ms with every chip
-live.
+the main thread ran 44–62 tasks of about a second each, 38–104 s; after an
+edit's save 12–13, 10 s; after a delete 10–57, 8–70 s (Jon, 2026-12-14:
+"delete note should not reload page"). XMLUI's own trace (`xmlui:xsVerbose`
+in localStorage, `window._xsLogs`, read headless) named the driver: not
+render passes (the trace logged eight of `FinalTranscript` per delete, each
+about 300 ms) but the `ChangeListener` handlers that rebuild the provisional
+stepper's rows, `refreshProvRows()`, which ran until XMLUI's **30 s handler
+timeout**, three times per delete. `buildProvRows()` binary-searched the 160
+turns for each of 69 notes, reading `turns[m].w0` and `turns[k].wl` through
+XMLUI's state proxies in its interpreter, and the interpreter's slices of
+that run were the one-second tasks. `xmlui-final-notes-no-storm` moved the
+lookup into `index.html` as `studioProvRows` (the turns' bounds read once
+per transcript, then plain numbers), beside the Find helpers that were
+moved there for the same reason. After it: an add 1.3 s, an edit 1.4 s, a
+delete 1.3 s, each three long tasks of which one is about a second (the
+render pass over the mounted rows' words, the next cost if one is wanted),
+no timeouts; a selection afterwards 177 ms and an existing note's dialog
+84 ms. A first attempt that applied the dialog's writes locally and
+memoized each row's items changed nothing and was reverted: the cost was
+never in the rows. The measurements used a throwaway provisional note on
+turn 0's words 3–5, added by the API as the agent adds one, edited and
+deleted through the dialog; it is gone. Declare's page takes the same
+arrival in 3 ms virtualized, 50 ms with every chip live.
 
 Playback is not where the pages differ: the Workspace's player (the Final
 transcript page has none on either side, 2026-11-14: "don't need video on

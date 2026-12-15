@@ -147,26 +147,15 @@
     // so it's a binary search over the rows, not a scan of every word. The
     // scan cost 4.6 s of script time per click at 26 notes (xs-trace
     // 20261211T065605): every callback runs in XMLUI's interpreter.
-    function rowOfWord(turns, id) {
-      let lo = 0, hi = turns.length - 1, k = -1;
-      while (lo <= hi) {
-        const m = (lo + hi) >> 1;
-        if (turns[m].w0 <= id) { k = m; lo = m + 1; } else hi = m - 1;
-      }
-      if (k < 0) return -1;
-      const wl = turns[k].wl || [];
-      return wl.length && id <= wl[wl.length - 1].id ? k : -1;
-    }
+    // The lookup itself is native (index.html, studioProvRows): run here, in
+    // XMLUI's interpreter over the transcript's proxied state, the binary
+    // search over the turns ran 30 s per notes change and hit the handler
+    // timeout, which the page felt as 44 one-second freezes after a delete
+    // (xmlui-final-notes-no-storm, 2026-12-14, from an xsVerbose trace).
     function buildProvRows() {
       const turns = (ft.value && ft.value.turns) || [];
-      const out = [];
-      for (const n of placedNotes()) {
-        if (!n.provisional) continue;
-        const row = rowOfWord(turns, n.from);
-        if (row >= 0) out.push({ note: n, row });
-      }
-      out.sort((x, y) => x.note.from - y.note.from);
-      return out;
+      const v = shown();
+      return window.studioProvRows(turns, placedNotes(), (v ? v.n : '') + ':' + turns.length);
     }
     // Rebuild provRows and keep the stepper's place: on the same note if it's
     // still provisional, else (it was accepted or deleted) just before where

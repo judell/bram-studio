@@ -206,6 +206,43 @@
         var words = q.split(/\s+/).map(strip).filter(Boolean);
         return words.length > 1 && words.indexOf(x) >= 0;
       };
+      // studioProvRows(turns, notes, key): the Final transcript's provisional
+      // notes in transcript order, each with the row (turn index) it starts in,
+      // for the Provisional ‹ › stepper. A note's row is the last turn whose
+      // first word id (w0) is at or before the note's first word, if the note
+      // still lies inside that turn. The turns' bounds ([w0, last id] per
+      // turn) are read once per transcript and kept under `key` (the version
+      // and the turn count): read through XMLUI's state proxies in its
+      // interpreter, this lookup ran 30 s per notes change and timed out
+      // (xmlui-final-notes-no-storm, 2026-12-14); here it is a few hundred
+      // comparisons. Pure: no DOM.
+      window.studioProvRows = (function () {
+        var cache = { key: null, bounds: null };
+        return function (turns, notes, key) {
+          var ts = Array.isArray(turns) ? turns : [];
+          if (cache.key !== key || !cache.bounds || cache.bounds.length !== ts.length) {
+            var b = new Array(ts.length);
+            for (var i = 0; i < ts.length; i++) {
+              var wl = ts[i].wl || [];
+              b[i] = [ts[i].w0, wl.length ? wl[wl.length - 1].id : -1];
+            }
+            cache = { key: key, bounds: b };
+          }
+          var bounds = cache.bounds, out = [];
+          for (var j = 0; j < (notes || []).length; j++) {
+            var n = notes[j];
+            if (!n || !n.provisional) continue;
+            var lo = 0, hi = bounds.length - 1, k = -1;
+            while (lo <= hi) {
+              var m = (lo + hi) >> 1;
+              if (bounds[m][0] <= n.from) { k = m; lo = m + 1; } else hi = m - 1;
+            }
+            if (k >= 0 && n.from <= bounds[k][1]) out.push({ note: n, row: k });
+          }
+          out.sort(function (x, y) { return x.note.from - y.note.from; });
+          return out;
+        };
+      })();
       // studioFindWordMarks(wl, needle, activeOcc): Final transcript draws a
       // turn as word items (final-transcript-notes), so Text's highlightText
       // no longer marks it. This marks the words the same way studioFindPlan
