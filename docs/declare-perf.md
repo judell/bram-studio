@@ -20,17 +20,19 @@ Both pages import a precompiled bundle (`declare/dist/`, built by
 `node declare/build.mjs`) whose first line names the sha256 of every source
 file the build read; a page checks that against the sources it fetches and
 imports the bundle only on a match. No compile per visit, no network. The
-bundles in git are built from the fork `~/declarelang` at **`af28d809`**
-plus the `judell/declarelang#1` fix (`Media.load()` clears `loaded` on the HTML
-element path, currently uncommitted on top of `af28d809`; update this SHA once
-committed there): `33d220f0`'s first-fill fix, `3d8cf5b8`'s "a
+bundles in git are built from the fork `~/declarelang` at **`5de9cfc8`**
+(main there, not yet pushed): `33d220f0`'s first-fill fix, `3d8cf5b8`'s "a
 layout gives a value back only to its own child", the fix for a landed row's
 chips drawn on top of one another after a long jump (`declare-pin-3d8cf5b8`,
-2026-12-14), and `43441ff3`'s "a row's plans are keyed by each view's slot,
-not its template", the fix for sibling views made from one template in a
+2026-12-14), `43441ff3`'s "a row's plans are keyed by each view's slot, not
+its template", the fix for sibling views made from one template in a
 replicated row all showing the first one's value, met by Studio in a row of
 buttons (`declare-pin-af28d809`, 2026-12-15; `af28d809` is its derived
-artifacts). A rebuild needs the fork at that commit; the checked-in Final
+artifacts), and `5de9cfc8`'s "Reset media readiness when the source changes",
+clearing `loaded` on the HTML element path as well as the in-memory path so
+identical-duration clip reloads re-arm playback (`judell/declarelang#1`,
+`declare-pin-5de9cfc8`, 2026-12-15). A rebuild needs the fork at that commit;
+the checked-in Final
 suite fails on the pin before `3d8cf5b8` (every built row's chips must have
 distinct frames, `8dd3ccb`).
 
@@ -92,8 +94,9 @@ almost unusable by comparison, and 702 → 407 ms on arrival doesn't tell that
 story"): each interaction measured in the XMLUI page, in Declare with every
 chip live, and in Declare virtualized, all on the Volts project (160 turns,
 15,900 words, 69 notes) and the fork at `33d220f0` (Studio has since moved
-to `3d8cf5b8`, whose fix changes where chips land, not what they cost, and
-then to `af28d809`, whose fix keys row plans by slot).
+to `3d8cf5b8`, whose fix changes where chips land, not what they cost, then
+to `af28d809`, whose fix keys row plans by slot, and then to `5de9cfc8`,
+which resets `Media.loaded` across source changes).
 
 How. Declare: `declare/final/tests/interactions.mjs` under `declare-verify
 --assert` with the page's fixtures, each action in its own `drive.profile`,
