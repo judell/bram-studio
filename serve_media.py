@@ -1715,8 +1715,9 @@ NOTES = os.path.join(ROOT, "exports", ".notes.json")
 NOTES_LOCK = threading.Lock()
 
 
-# The mic narrations record from, and the whisper model register.py uses.
-NOTE_MIC = os.environ.get("MIC", "MacBook Air Microphone")
+# The mic narrations record from ("" = macOS default input in
+# record_native.swift), and the whisper model register.py uses.
+NOTE_MIC = os.environ.get("MIC", "")
 WHISPER_MODEL = os.environ.get("WHISPER_MODEL",
                                os.path.expanduser("~/.local/share/whisper-models/ggml-small.en.bin"))
 DICTATION_LOCK = threading.Lock()

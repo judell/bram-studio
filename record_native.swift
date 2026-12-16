@@ -1,7 +1,9 @@
 // Record from a named input device with AVFoundation's own file writer,
 // bypassing ffmpeg's avfoundation capture. Used by voicetest.py.
 //
-//   record_native <device name> <out.wav> <seconds>
+//   record_native <device name or ""> <out.wav> <seconds>
+//
+// Pass "" or "default" to use the macOS default audio input.
 //
 // seconds = 0 records until SIGTERM or SIGINT (record.sh's session mode).
 //
@@ -17,8 +19,19 @@ guard args.count == 4, let seconds = Double(args[3]) else {
 }
 let discovery = AVCaptureDevice.DiscoverySession(deviceTypes: [.microphone, .external],
                                                  mediaType: .audio, position: .unspecified)
-guard let device = discovery.devices.first(where: { $0.localizedName == args[1] }) else {
-    FileHandle.standardError.write("no audio device named \(args[1])\n".data(using: .utf8)!)
+let device: AVCaptureDevice
+if args[1].isEmpty || args[1] == "default" {
+    guard let def = AVCaptureDevice.default(for: .audio) else {
+        FileHandle.standardError.write("no default audio input device\n".data(using: .utf8)!)
+        exit(1)
+    }
+    device = def
+} else if let match = discovery.devices.first(where: { $0.localizedName == args[1] }) {
+    device = match
+} else {
+    let names = discovery.devices.map { $0.localizedName }
+    let avail = names.isEmpty ? "none" : names.joined(separator: ", ")
+    FileHandle.standardError.write("no audio device named \(args[1]) (available: \(avail))\n".data(using: .utf8)!)
     exit(1)
 }
 

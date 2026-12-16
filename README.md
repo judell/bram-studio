@@ -276,8 +276,8 @@ A Studio from before projects keeps working from the repo's own `studio.db`, `me
   [ggml-org/whisper-vad](https://huggingface.co/ggml-org/whisper-vad); or set `VAD_MODEL`);
   without it, the voice isn't gated.
 - For podcasts, the models above (Podcast in detail).
-- Narration uses the MacBook Air microphone by default (set `MIC` in `serve_media.py`'s
-  environment to use another).
+- Narration uses the macOS default audio input (set `MIC` in `serve_media.py`'s
+  environment to choose a specific device).
 - Dictating a note on the Exports page uses Bram's dictation script, so it needs a Bram that
   serves `/__shell/dictation.js` ([judell/bram#417](https://github.com/judell/bram/issues/417)).
   It listens on the browser's default microphone and transcribes with `whisper-server`

@@ -1461,7 +1461,7 @@
             <H3>Recording test</H3>
             <HStack verticalAlignment="center">
               <Select id="mic" data="{devices}" valueField="name" labelField="name"
-                initialValue="MacBook Air Microphone" width="260px" />
+                initialValue="{devices.value &amp;&amp; devices.value.length ? devices.value[0].name : ''}" width="260px" />
               <Select id="recorderChoice" initialValue="ffmpeg-raw" width="300px">
                 <Option value="ffmpeg-raw" label="ffmpeg raw (today's session.sh)" />
                 <Option value="ffmpeg-async" label="ffmpeg + gap fill" />

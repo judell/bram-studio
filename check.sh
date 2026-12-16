@@ -77,6 +77,26 @@ else
   opt "speaker matching model" "Final transcript says who's speaking"
 fi
 
+echo "Microphone (narration):"
+if command -v ffmpeg >/dev/null 2>&1; then
+  mics=$(ffmpeg -hide_banner -f avfoundation -list_devices true -i "" 2>&1 \
+    | awk '/audio devices:/ { on=1; next } on && /\] \[[0-9]+\] / { sub(/^.*\] \[[0-9]+\] /, ""); sub(/[[:space:]]+\[uid:[^]]*\]$/, ""); print }')
+  if [ -z "$mics" ]; then
+    miss "microphone" "no audio input devices found"
+  else
+    mic_list=$(printf '%s\n' "$mics" | awk 'NR>1 { printf ", " } { printf "%s", $0 }')
+    if [ -n "${MIC:-}" ]; then
+      if printf '%s\n' "$mics" | grep -Fxq -- "$MIC"; then
+        ok "microphone: $MIC (from MIC)"
+      else
+        miss "microphone '$MIC' (from MIC)" "not found; available: $mic_list"
+      fi
+    else
+      ok "microphone: system default (available: $mic_list)"
+    fi
+  fi
+fi
+
 echo "Starting with Bram:"
 # Whether Bram runs ./start.sh at each launch (.bram.json launch.run): it
 # waits for an Allow on its banner, once per computer (issue 4). Bram
