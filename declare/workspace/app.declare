@@ -239,7 +239,7 @@ schema Landing [ target: number, by: string ]
 schema PendingPlay [ para: number, play: boolean, caret?: number, oldText?: string, from?: number, to?: number ]
 schema PendingSeek [ para: number, t: number, seq: number ]
 schema NoPlayData [ now: string, at: string ]
-schema StepResp [ para?: number, ignored?: number ]
+schema StepResp [ para?: number, ignored?: number, cut?: number, restored?: number, corrected?: number ]
 schema ReplaceResp [ places?: number, paragraphs?: number, replaced?: number, error?: string ]
 
 
@@ -1119,8 +1119,19 @@ App [ appName = "Bram Studio · Workspace", minWidth = 640,
     savingOldText: string = "",
     editPost: DataSource [ url = { app.api + "/transcripts/edit" }, method = "POST", schema = StepResp, body = { app.editBody },
         onLoad() {
-            const ig = app.editPost.value?.ignored ?? 0
+            const r = app.editPost.value
+            const ig = r?.ignored ?? 0
             if (ig > 0) app.toast.say(ig + (ig == 1 ? " typed word has" : " typed words have") + " no audio, so " + (ig == 1 ? "it was" : "they were") + " left out.")
+            if (r != null && r.cut != null && r.cut == 0 && (r.restored ?? 0) == 0 && (r.corrected ?? 0) == 0) {
+                app.savingPara = -1
+                app.savingOldText = ""
+                const c = app.videoCmd
+                if (c != null && c.oldText != null) {
+                    const t = (c.caret ?? -1) >= 0 && app.marks.loaded ? markTimeAt(app.marks.value, c.caret ?? 0) : -1
+                    app.videoCmd = t >= 0 ? ({ para: c.para, play: true, from: t }) : ({ para: c.para, play: true })
+                    app.applyPlay("saved")
+                    }
+                }
             },
         onError() {
             app.savingPara = -1
@@ -1595,18 +1606,12 @@ App [ appName = "Bram Studio · Workspace", minWidth = 640,
         ],
 
     // Watch media target, loaded state, and followText for deferred plays/seeks and logging.
-    // The runtime's element path (runtime/src/classes/media.ts, load()) leaves `loaded` true
-    // across a source change, so a watch on `loaded` alone fires once per page: the first clip
-    // armed loadedTarget and no later one did (2026-12-15, "pointing to word does not play",
-    // "an edit got stuck with Preparing…"). The metadata's `duration` write is the signal that
-    // the new source is in; it is watched too, and either arms the target. (Two sources of the
-    // same duration to the millisecond would miss; the fork's media class clearing `loaded`
-    // on every load is the proper fix, and the `loaded` branch takes over when it does.)
+    // Media.load() clears `loaded` on every `source` change (judell/declarelang#1), so
+    // `loaded` flips false -> true on every new clip — including reloads of identical duration.
     mediaWatch: View [ visible = false,
-        trackChanges = ["target", "loaded", "duration", "ftext"],
+        trackChanges = ["target", "loaded", "ftext"],
         target: string = { app.videoTarget },
         loaded: boolean = { app.player.loaded },
-        duration: number = { app.player.duration },
         ftext: string = { app.followText },
         onChange(e: ChangeEvent) {
             for (const c of e.changed) {
@@ -1615,7 +1620,7 @@ App [ appName = "Bram Studio · Workspace", minWidth = 640,
                     app.videoSeek = null
                     app.stopAt = -1
                     app.logEvent(({ ev: "video", was: c.previousValue, now: c.currentValue, view: "Edit text", reloading: !app.paras.loaded }))
-                } else if ((c.name == "loaded" || c.name == "duration") && app.player.loaded && app.loadedTarget != app.videoTarget) {
+                } else if (c.name == "loaded" && app.player.loaded && app.loadedTarget != app.videoTarget) {
                     app.loadedTarget = app.videoTarget
                     app.applySeek("loaded")
                     app.applyPlay("loaded")

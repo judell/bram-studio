@@ -21,7 +21,9 @@ Both pages import a precompiled bundle (`declare/dist/`, built by
 file the build read; a page checks that against the sources it fetches and
 imports the bundle only on a match. No compile per visit, no network. The
 bundles in git are built from the fork `~/declarelang` at **`af28d809`**
-(main there, not yet pushed): `33d220f0`'s first-fill fix, `3d8cf5b8`'s "a
+plus the `judell/declarelang#1` fix (`Media.load()` clears `loaded` on the HTML
+element path, currently uncommitted on top of `af28d809`; update this SHA once
+committed there): `33d220f0`'s first-fill fix, `3d8cf5b8`'s "a
 layout gives a value back only to its own child", the fix for a landed row's
 chips drawn on top of one another after a long jump (`declare-pin-3d8cf5b8`,
 2026-12-14), and `43441ff3`'s "a row's plans are keyed by each view's slot,

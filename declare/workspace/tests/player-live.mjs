@@ -1,8 +1,9 @@
 // The player's load tracking, against the live Studio server (studio-port.json): a paragraph
-// is selected and its clip loads, then another, then a caret seek on the second. The fixture
-// serves no audio, so this runs only live. It guards the watch in app.declare (mediaWatch):
-// before it took `duration` as the load signal, the first clip armed loadedTarget and no later
-// one did, so every later seek and deferred play waited for a load that never showed.
+// is selected and its clip loads, then another, then a caret seek on the second, then a
+// same-duration reload with a deferred play (judell/declarelang#1: Media.load() must clear
+// `loaded` on the HTML element path so `mediaWatch` re-arms `loadedTarget` even when the new
+// clip has the exact same duration as the old one). The fixture serves no audio, so this runs
+// only live.
 //
 //   cd ~/declarelang && npx declare-verify /Users/jonudell/bram-studio/declare/workspace/app.declare \
 //       --assert /Users/jonudell/bram-studio/declare/workspace/tests/player-live.mjs \
@@ -50,4 +51,27 @@ export default async ({ drive, expect }) => {
   await drive.settleMotion();
   expect(await drive.read("app.videoSeek")).toBe(null);
   expect(Math.abs((await drive.read("app.player.position")) - 2.5)).toBeLessThan(0.3);
+
+  // Same-duration reload with deferred Play (Preparing…): changing para b's av key and text
+  // reloads the exact same clip (identical duration). With judell/declarelang#1 fixed,
+  // Media.load() clears `loaded`, so `loaded` flips false -> true, re-arms `loadedTarget`,
+  // clears `videoCmd` (Preparing…), and seeks/starts playback.
+  const bItem = paras.find((p) => p.para === b);
+  const oldText = bItem.text;
+  const durBefore = await drive.read("app.player.duration");
+  await drive.set("app", "videoCmd", { para: b, play: true, caret: 0, oldText });
+  expect(await drive.call("app", "isPreparingPara", b)).toBe(true);
+  const updated = paras.map((p) => (p.para === b ? { ...p, av: "same-dur-repro", text: oldText + " " } : p));
+  await drive.set("app.paras", "value", updated);
+  await drive.settleData();
+  expect(await armed()).toBe(true);
+  expect(await drive.read("app.videoTarget")).toBe("clip:" + b + ":same-dur-repro");
+  expect(await drive.read("app.player.duration")).toBe(durBefore);
+  for (let i = 0; i < 20; i++) {
+    if ((await drive.read("app.videoCmd")) === null) break;
+    await drive.wait(100);
+  }
+  expect(await drive.read("app.videoCmd")).toBe(null);
+  expect(await drive.call("app", "isPreparingPara", b)).toBe(false);
+  await drive.set("app.player", "playing", false);
 };
