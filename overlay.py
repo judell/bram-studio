@@ -116,7 +116,10 @@ def draw_shape(draw, sh, grow, color, w, W, H):
 def probe(path, entries, stream=None):
     args = ["ffprobe", "-v", "error", *(["-select_streams", stream] if stream else []),
             "-show_entries", entries, "-of", "csv=p=0", path]
-    return subprocess.run(args, capture_output=True, text=True, check=True).stdout.strip()
+    # A stream with side data (an iPhone video's rotation, say) ends each
+    # csv line with an empty field ("1080,1920,"): drop it.
+    out = subprocess.run(args, capture_output=True, text=True, check=True).stdout
+    return "\n".join(line.rstrip(",") for line in out.strip().splitlines())
 
 
 def wrap(draw, font, text, width):

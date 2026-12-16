@@ -141,7 +141,10 @@ SPRITE_WHERE = {}  # recording sprite tag -> where it goes (0-1 picture box)
 def probe(path, entries, stream=None):
     args = ["ffprobe", "-v", "error", *(["-select_streams", stream] if stream else []),
             "-show_entries", entries, "-of", "csv=p=0", path]
-    return subprocess.run(args, capture_output=True, text=True).stdout.strip()
+    # A stream with side data (an iPhone video's rotation, say) ends each
+    # csv line with an empty field ("1080,1920,"): drop it.
+    out = subprocess.run(args, capture_output=True, text=True).stdout
+    return "\n".join(line.rstrip(",") for line in out.strip().splitlines())
 
 
 # The take editor's audio strip: a take's sound level in LEVEL_BINS equal
