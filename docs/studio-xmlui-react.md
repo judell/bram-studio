@@ -1,4 +1,4 @@
-# XMLUI to Declare in `bram-studio`: A Systems Evaluation
+# XMLUI to Declare in `bram-studio`
 
 *Grounded in `bram-studio` (`main` at `f55cd5d`, including the landed `declare` branch through `aab08a9`), `docs/declare-roadmap.md`, `docs/declare-perf.md`, the compiled bundle `declare/dist/app.js`, and Declare's own documentation (`docs/declare.md`, `docs/guide/03-constraints.md`, `docs/guide/12-text.md`, `docs/guide/30-glossary.md`).*
 
@@ -36,7 +36,7 @@ Suppose a click handler writes three state attributes (`a = 1; b = 2; c = 3`) an
 1. **Phase 0 — Handler runs synchronously (no cascade yet):** Each `=` writes the cell and marks it dirty, *without* running any constraints yet. Inside the handler, reading `a` returns `1`, while derived attributes still hold their pre-click values — you never observe a half-recomputed UI mid-handler.
 2. **Phase 1 — Round 1 of `settle` (when the handler returns):**
    - **Constraints:** The WASM kernel topologically evaluates only the dirty downstream cells.
-   - **Structure:** Any `datapath` replication (`[]`) adds, removes, or reuses views; `visible` changes update presence.
+   - **Structure:** Any `datapath` replication (`[]`) reconciles its template view directly against the updated array — **adding** views for new keys (`id` or `identityKey`), **removing** views whose records left (firing `onRetire`, or recycling them in a virtualized table), and **reusing** existing instances whose key stayed put so local state survives without `.map()` diffing. In the same step, `visible = { ... }` updates a view's **presence**: unlike `opacity = 0` (still takes space and clicks) and unlike `exists = false` (unmounts the view), `visible = false` removes the view from both layout/auto-sizing and hit-testing without destroying it, so the layout pass that follows immediately closes the gap in the same frame.
    - **Layout:** Affected `SimpleLayout` / `WrappingLayout` place-passes recompute `(x, y, width, height)`.
    - **`afterSettle(fn)` callbacks:** Any one-shot post-layout callback queued by the handler runs *now* — e.g. `app.list.scrollTo(Infinity)` once the newly added row actually exists and has a height.
    - **`onChange` crossings:** Any `trackChanges` observer whose watched value crossed into a new state fires now.
@@ -176,8 +176,13 @@ And on Declare's **Canvas 2D, experimental WebGPU, and native macOS renderers**,
 
 Moving text measurement out of the browser's layout engine *does* sound sketchy at first blush — and skepticism here is well-founded. What `declare/dist/app.js` actually does:
 
-- **Why Declare has to do it:** To lay out a vertical list of variable-height paragraphs without synchronous DOM reflow (`offsetHeight` / `getBoundingClientRect` thrashing) — and to compute the same heights on Canvas 2D, WebGPU, and headless builds — Declare's layout kernel must predict each wrapped `Text` block's width and height *before* painting.
-- **How it works:** It uses a single offscreen Canvas 2D context's `measureText()`, backed by a 50,000-entry `Map` cache (automatically invalidated when `document.fonts` fires `loadingdone`), splits CJK and Thai via the browser's built-in `Intl.Segmenter` (`grapheme` and `word` granularities) rather than hand-rolling Unicode tables, and greedily packs segments into lines to compute height and `maxLines` ellipsis truncation. On `render: "dom"`, it still hands the actual string to the DOM element with `white-space: pre-wrap` for final glyph painting.
+- **Why Declare has to do it:** Before Declare can place paragraph #2 underneath paragraph #1 in a `SimpleLayout`, its layout kernel must know *how many lines tall* paragraph #1 will be at width `W`. Asking the browser DOM (`offsetHeight` / `getBoundingClientRect`) would force synchronous CSS reflows mid-layout and does not exist at all on Canvas 2D, WebGPU, or headless builds.
+- **How it works, step by step (`declare/dist/app.js`):**
+  1. **Measure widths offscreen (`Canvas 2D measureText`):** Declare keeps one hidden `<canvas>` in memory, sets `ctx.font` to the `Text` view's font string, and calls `ctx.measureText(piece).width` to measure glyph runs without touching the DOM.
+  2. **Cache with font invalidation:** Widths and wrapped line arrays live in a 50,000-entry `Map` cache; when a web font finishes loading, `document.fonts` fires `loadingdone`, which clears the cache so text re-measures with the real face.
+  3. **Find break points (`Intl.Segmenter`):** English breaks mostly on spaces and hyphens, while CJK and Thai have no word spaces. Rather than shipping Unicode line-break tables, Declare delegates to the browser's built-in `Intl.Segmenter` (`granularity: "grapheme"` for CJK clusters plus basic punctuation checks, `"word"` for Thai boundaries).
+  4. **Pack lines greedily + `maxLines` ellipsis:** It walks segments left-to-right, starting a new line whenever `measureText(line + chunk).width > boxWidth`, giving the exact line count and height (and trimming the final line with `"…"` when `maxLines` clamps it).
+  5. **Paint on `render: "dom"` (`white-space: pre-wrap`):** On Canvas/WebGPU, Declare draws each computed line directly with `ctx.fillText()`. On `render: "dom"`, it passes the string into a DOM element sized to that computed box with `white-space: pre-wrap` so the browser paints crisp native glyphs.
 - **Where the real risk lives:** Re-implementing Unicode line-breaking (UAX #14) outside HarfBuzz/browser layout is famously subtle:
   1. **Canvas vs. DOM subpixel drift:** `CanvasRenderingContext2D.measureText()` can occasionally differ by fractions of a pixel from the DOM's font shaping/kerning/ligatures, meaning DOM `pre-wrap` can wrap a borderline line one word earlier or later than the Canvas measurer predicted — causing a 1-line clip or gap.
   2. **Complex scripts:** Greedy space-splitting + basic CJK/Thai `Intl.Segmenter` covers English/Latin UI copy well (and works cleanly for `bram-studio`), but falls well short of full browser BiDi/Arabic/Indic shaping and subtle typographic line-breaking rules.
@@ -192,12 +197,11 @@ That same invariant ("CSS must not matter because DOM is only one renderer") exp
 
 ### Find hits: colored text instead of a background highlight mark
 - **In XMLUI:** `<Text value="{$item.text}" highlightText="{findNeedle}" highlightActiveIndex="..." />` (`components/Podcast.xmlui:1379`) delegates to HTML/CSS `<mark>` background boxes behind matched character spans.
-- **In Declare:** Paragraph text in Edit text and Raw transcript mode uses `HTMLText` with named inline styles (`declare/workspace/app.declare:152–187, 610–616, 701–707`):
+- **In Declare:** Paragraph text in Edit text and Raw transcript mode uses `HTMLText` fed by a small helper (`highlightHtml(text, needle, activeOcc)` in `declare/workspace/app.declare:144–160`). That helper escapes the plain text and wraps each match in `<span class='FindHit'>…</span>` — or `<span class='FindActive'>…</span>` for the currently active occurrence. The `HTMLText` view (`declare/workspace/app.declare:610–616, 701–707`) then binds those two class names via `textStyles` to top-level `style` records (with light/dark `textColor` overrides):
   ```declare
   style FindHit    [ textColor = #9A5B00, fontWeight = semibold ]
   style FindActive [ textColor = #1D4ED8, fontWeight = bold, underline = true ]
   ```
-  wrapping matches in `<span class='FindActive'>…</span>`.
 - **Why inline run backgrounds aren't yet a cross-renderer text primitive:** A `View` is a rectangle (it has `fill`, `stroke`, `cornerRadius`). An inline `style` run inside flowing prose (`HTMLText` / `Markdown`) is *not* a view — it is a range of glyphs inside a wrapped paragraph. On HTML/CSS, `<mark>` gets a background box for free because the browser's inline box layout engine tracks per-span rects across line wraps. On Canvas 2D (`ctx.fillText`), WebGPU glyph atlases, and native text layers, painting a background behind an arbitrary wrapped substring requires computing multi-line per-run highlight rectangles (splitting a match across line breaks, handling padding/corners, painting them behind the glyphs in a separate pass). Declare's `style` record (`docs/guide/12-text.md`) currently implements only **glyph-level** attributes (`textColor`, `textFill`, `textStroke`, `textShadow`, `fontWeight`, `italic`, `underline`, `strike`, `fontSize`, `fontFamily`, `letterSpacing`), not per-run background boxes. *(Declare does offer `tagViews` to embed real `View` chips inside rich text, which could paint a background, though wrapping every Find hit as a live view adds view-tree overhead compared to a lightweight text run.)*
 - **Contrast with `FinalTranscript`:** On `declare/final/app.declare`, every word is already a `WordChip` view (`class WordChip extends RowChip`). Because a `View` *does* have `fill` and `cornerRadius`, Final transcript paints background chips behind matched words — at the cost of one view per visible word (which is why virtualization is essential there).
 
@@ -266,3 +270,14 @@ In Declare, there is no component re-render cycle to fence off: updating `app.he
 1. **Upstream the 7 fork fixes first.** Getting `~/declarelang`'s fixes upstream (or onto a release path) is the highest-leverage risk reduction before writing more Declare pages.
 2. **Finish the podcast genre completely** (Final video → Manage → Settings → Welcome / New project) and retire the shadowed XMLUI podcast views (`Podcast.xmlui`, `FinalTranscript.xmlui`, `FinalVideo.xmlui`, `NoteDialog.xmlui`, `FindBar.xmlui`). You have already absorbed ~75% of the podcast migration cost; leaving the last ~1,000 lines in XMLUI keeps you paying a permanent **split-brain tax** (two shells, dual dark-mode boot scripts, Settings switches, and full-page reloads between tabs). Once all podcast views are Declare, you can optionally unify them into one Declare app with `location` routing.
 3. **Hold off on Screencast (`SceneEditor` + tabs)** unless screencasts are an active track or you specifically want to delete `vendor/xmlui-standalone.umd.js` and `Main.xmlui` from the repo. It is ~1,600 lines of working code where XMLUI is not hitting the word-count scaling wall that broke podcast transcripts.
+
+---
+
+## 7. Conclusion: XMLUI for Documents, Declare for Apps
+
+Taken together, the measurements, the workarounds, and the trade-offs validate an intuition that had already started to form before this evaluation: **XMLUI for documents, Declare for apps.**
+
+- **XMLUI is built for document-shaped web surfaces:** pages, dashboards, settings screens, admin forms, and reading views where HTML/CSS and browser DOM semantics are an asset rather than a tax. You get concise stock widgets, native browser text selection, `<mark>` search highlights, full browser text shaping/BiDi, and low line counts — as long as state stays coarse-grained and lists stay modest.
+- **Declare is built for dense, stateful interactive applications:** workspaces where thousands of live elements, continuous 60 Hz playheads, drag manipulation, and fine-grained reactive edits have to stay effortless. By compiling the UI into a WebAssembly spreadsheet calc engine and owning layout end-to-end, Declare eliminates React re-render firewalls, proxy-interpreter escape hatches, and CSS cascade surprises — at the cost of explicitly modeling app behaviors (like chip selection and inline hit styling) that browser documents hand you for free.
+
+`bram-studio`'s podcast workspace and Final transcript crossed the line from "document" into "app" the moment a single transcript meant 15,900 interactive words, live audio alignment, and overlapping annotations — which is why moving them to Declare felt like stepping out of mud, while forms like Settings and Manage never hurt nearly as much in XMLUI.
