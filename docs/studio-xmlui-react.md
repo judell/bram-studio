@@ -254,7 +254,7 @@ In Declare, there is no component re-render cycle to fence off: updating `app.he
 - **Workspace + Raw transcript:** `declare/workspace/app.declare` (2,060 lines — Edit text, Samples mode, `?view=raw`)
 
 ### Real costs encountered
-- **Local fork pin (`~/declarelang` at `5de9cfc8`):** Reaching green suites required **7 runtime/compiler fixes** not yet upstream (`ace1bf5b`, `3d8cf5b8`, `af28d809`, `c1098d45`, `a0156c37`, `52e88227`, `5de9cfc8`).
+- **Platform maturity & fork delta:** Reaching green suites initially required 7 runtime/compiler fixes on a local fork (`~/declarelang`, where Studio's bundles are pinned at `5de9cfc8`), though almost all of them have now landed upstream on `davidtemkin/declarelang` `main` at `6f91ddd4` ([PR #44](https://github.com/davidtemkin/declarelang/pull/44): `Keyboard` bodies, production-build minifier, cross-origin includes, layout give-back, sibling row plans, and virtualized list first fill, alongside `c4bbf287`'s virtualized row-plan work). Only the `Media.load()` readiness reset (`5de9cfc8`) remains fork-only, plus re-pinning Studio's bundles onto upstream HEAD.
 - **Source verbosity (~1.4–1.5×):** `Podcast.xmlui` (1,403 lines) → `declare/workspace/app.declare` (2,060 lines); `FinalTranscript` + helpers (~891 lines) → `declare/final/app.declare` (1,303 lines), due to explicit schemas, custom chrome, and spelled-out layouts.
 - **Separate page bundles:** Each Declare page is currently its own HTML entry point + committed 653–966 KB bundle (`declare/dist/{app,final,workspace}.js`).
 
@@ -267,7 +267,7 @@ In Declare, there is no component re-render cycle to fence off: updating `app.he
 5. **Screencast genre** (`components/SceneEditor.xmlui` 606 lines, `components/AnnotationCanvas.xmlui` 150 lines, plus 10 smaller tab/timeline components totaling ~850 lines). Even `AnnotationCanvas` maps directly to Declare's raw pointer capture, `draw(DrawContext)`, and `Video`, with `/__shell/doorway.js` (already bridged) and `/__shell/dictation.js` / `studio-dictation.js` as the only host bridges.
 
 ### How far *should* it go?
-1. **Upstream the 7 fork fixes first.** Getting `~/declarelang`'s fixes upstream (or onto a release path) is the highest-leverage risk reduction before writing more Declare pages.
+1. **Upstream the remaining `Media.load()` one-liner (`5de9cfc8`) and re-pin to upstream HEAD.** With [PR #44](https://github.com/davidtemkin/declarelang/pull/44) already merged at `6f91ddd4`, landing that last fix retires the local fork completely.
 2. **Finish the podcast genre completely** (Final video → Manage → Settings → Welcome / New project) and retire the shadowed XMLUI podcast views (`Podcast.xmlui`, `FinalTranscript.xmlui`, `FinalVideo.xmlui`, `NoteDialog.xmlui`, `FindBar.xmlui`). You have already absorbed ~75% of the podcast migration cost; leaving the last ~1,000 lines in XMLUI keeps you paying a permanent **split-brain tax** (two shells, dual dark-mode boot scripts, Settings switches, and full-page reloads between tabs). Once all podcast views are Declare, you can optionally unify them into one Declare app with `location` routing.
 3. **Hold off on Screencast (`SceneEditor` + tabs)** unless screencasts are an active track or you specifically want to delete `vendor/xmlui-standalone.umd.js` and `Main.xmlui` from the repo. It is ~1,600 lines of working code where XMLUI is not hitting the word-count scaling wall that broke podcast transcripts.
 
