@@ -1,22 +1,22 @@
 # XMLUI to Declare in `bram-studio`
 
-*Grounded in `bram-studio` (`main` at `f55cd5d`, including the landed `declare` branch through `aab08a9`), `docs/declare-roadmap.md`, `docs/declare-perf.md`, the compiled bundle `declare/dist/app.js`, and Declare's own documentation (`docs/declare.md`, `docs/guide/03-constraints.md`, `docs/guide/12-text.md`, `docs/guide/30-glossary.md`).*
+*Grounded in `bram-studio` (`main` at `f55cd5d`, including the landed `declare` branch through `aab08a9`), [docs/declare-roadmap.md](declare-roadmap.md), [docs/declare-perf.md](declare-perf.md), the compiled bundle `declare/dist/app.js`, and [Declare](https://github.com/davidtemkin/declarelang)'s own documentation ([`docs/declare.md`](https://github.com/davidtemkin/declarelang/blob/main/docs/declare.md), [`docs/guide/03-constraints.md`](https://github.com/davidtemkin/declarelang/blob/main/docs/guide/03-constraints.md), [`docs/guide/12-text.md`](https://github.com/davidtemkin/declarelang/blob/main/docs/guide/12-text.md), [`docs/guide/30-glossary.md`](https://davidtemkin.github.io/declarelang/apps/docs/docs.declare#guide/30-glossary)).*
 
 ---
 
 ## 1. The Core Insight: Declare Compiles Your UI into a Spreadsheet
 
-The fastest way to understand Declare — and why it performs 10×–30× faster than XMLUI on `bram-studio`'s 15,900-word transcripts — is to stop thinking about web frameworks and think about **how Excel actually works**:
+The fastest way to understand Declare — and why it performs 10×–30× faster than [XMLUI](https://www.xmlui.org/) on `bram-studio`'s 15,900-word transcripts — is to stop thinking about web frameworks and think about **how Excel actually works**:
 
 - When you enter `=IF(A1<50, B1, C1)` in a spreadsheet, the sheet does not re-evaluate every cell in the workbook on every keystroke, nor does it ask you to write an `onA1Changed` event handler.
 - It parses the formula **once at entry time**, builds a static **dependency graph (calc chain)** between cells, and when `A1` changes, it marks `A1` dirty and recalculates **only the downstream cells** in topological order. If a recalculated cell lands on the same value it already held, propagation stops.
 
-**Declare compiles your entire UI into that exact engine — running in WebAssembly — where every coordinate, width, color, label, layout box, and visibility flag is a formula cell.** Even Declare's embedded WASM kernel in `declare/dist/app.js` uses spreadsheet vocabulary: `kernel_add_cell`, `kernel_add_rule`, `kernel_dirty`, `kernel_settle`.
+**Declare compiles your entire UI into that exact engine — running in [WebAssembly](https://webassembly.org/) — where every coordinate, width, color, label, layout box, and visibility flag is a formula cell.** Even Declare's embedded WASM kernel in `declare/dist/app.js` uses spreadsheet vocabulary: `kernel_add_cell`, `kernel_add_rule`, `kernel_dirty`, `kernel_settle`.
 
 This creates a clean three-way contrast across UI architectures:
 
 1. **Imperative (jQuery / raw DOM):** *"When X happens, go find Y and mutate it."* Easy to forget an update → stale UI.
-2. **Re-render + diff (React / XMLUI):** *"When anything changes, re-run the whole component function to build a new tree, then diff it against the old tree."* Clean model, expensive at scale → forces memoization and manual component firewalls.
+2. **Re-render + diff ([React](https://react.dev/) / XMLUI):** *"When anything changes, re-run the whole component function to build a new tree, then diff it against the old tree."* Clean model, expensive at scale → forces memoization and manual component firewalls.
 3. **Compiled spreadsheet / constraints (Declare):** *"Every attribute is a cell. Write a formula `{ ... }` in the cell once; the compiler wires the dependency graph ahead of time; when an input cell changes, only the cells downstream of it recalculate."*
 
 ### What Declare adds on top of a spreadsheet
@@ -43,7 +43,7 @@ Suppose a click handler writes three state attributes (`a = 1; b = 2; c = 3`) an
 3. **Phase 2 — Extra rounds (only if needed):** If `afterSettle` or `onChange` assigned any attributes, the kernel runs Round 2 (constraints → structure → layout → …), repeating until a round assigns nothing. A runaway loop is halted at 100 rounds with an error naming what kept writing.
 4. **Phase 3 — One paint:** Only after the final round finishes does the renderer flush changed visual properties (`setX`, `setFill`, etc.) to the screen. Nothing ever paints mid-settle.
 
-**How animations (`Spring`, `Animator`) fit the exact same loop:** Declare has no separate animation engine. On each `requestAnimationFrame` (~60 Hz), a `Spring` integrates one physics step (`dt`) and writes its new value (say `x = 142.3`) into the target cell — triggering one tiny `settle` for that frame. Because layout and constraints live in the same settle loop, everything derived from `x` moves in lock-step on every frame.
+**How animations (`Spring`, `Animator`) fit the exact same loop:** Declare has no separate animation engine. On each [`requestAnimationFrame`](https://developer.mozilla.org/en-US/docs/Web/API/Window/requestAnimationFrame) (~60 Hz), a `Spring` integrates one physics step (`dt`) and writes its new value (say `x = 142.3`) into the target cell — triggering one tiny `settle` for that frame. Because layout and constraints live in the same settle loop, everything derived from `x` moves in lock-step on every frame.
 
 ---
 
@@ -51,7 +51,7 @@ Suppose a click handler writes three state attributes (`a = 1; b = 2; c = 3`) an
 
 ### Why the word "constraint"?
 
-In everyday English (or SQL / Auto Layout), "constraint" sounds like a restriction (`x > 0`) or a two-way simultaneous-equation solver (`a + b = 100`). Declare's constraint is neither — it inherits the term from classic one-way dataflow UI research (Sketchpad, ThingLab, Garnet, and David Temkin's earlier **OpenLaszlo**), where a one-way reactive formula *constrains* an attribute to stay equal to an expression over other attributes.
+In everyday English (or SQL / [Auto Layout](https://developer.apple.com/library/archive/documentation/UserExperience/Conceptual/AutolayoutPG/)), "constraint" sounds like a restriction (`x > 0`) or a two-way simultaneous-equation solver (`a + b = 100`). Declare's constraint is neither — it inherits the term from classic one-way dataflow UI research ([Sketchpad](https://en.wikipedia.org/wiki/Sketchpad), [ThingLab](https://en.wikipedia.org/wiki/ThingLab), [Garnet](https://www.cs.cmu.edu/~garnet/), and David Temkin's earlier **[OpenLaszlo](https://en.wikipedia.org/wiki/OpenLaszlo)**), where a one-way reactive formula *constrains* an attribute to stay equal to an expression over other attributes.
 
 ### Reactive facts (and how they feed the settle loop)
 
@@ -73,7 +73,7 @@ Declare assigns **one word per idea**:
 - **Formula** (`mode: string = { expr }`): A declared attribute with a `{ }` default; an imperative assignment replaces it.
 - **Binding** (`datapath`, `:path`, `<->`): Reserved strictly for **data**, never for `{ }`. Data binding points views at a `Dataset` cursor; two-way binding (`<->`) is shorthand for `value = { place }` + a `commit` handler writing back to `place`.
 - **Class / instance / `classroot` / non-visual child:** Every capitalized tag is a class — visual (`View`, `Control`) or non-visual (`Node`, `Dataset`, `DataSource`, `Spring`, `Animator`, `Time`, `KeyListener`). `classroot` reaches the enclosing class instance from any nesting depth.
-- **Replication (`[]`), `identityKey`, `virtualize`, `schema`:** There is no `{items.map(...)}` or `{cond && ...}` in the `[ ]` tree. Repeating views come only from `datapath = :words[]` (matched across updates by `id` or `identityKey`), with `virtualize = true` keeping off-screen rows logical. A `schema` is both a compile-time TypeScript type and a runtime boundary validator.
+- **Replication (`[]`), `identityKey`, `virtualize`, `schema`:** There is no `{items.map(...)}` or `{cond && ...}` in the `[ ]` tree. Repeating views come only from `datapath = :words[]` (matched across updates by `id` or `identityKey`), with `virtualize = true` keeping off-screen rows logical. A `schema` is both a compile-time [TypeScript](https://www.typescriptlang.org/) type and a runtime boundary validator.
 - **State / `edit` / Island:** `State` applies reversible attribute overrides while a condition holds (and reverts them cleanly when it lifts); `edit` (`admit`/`commit`/`commitOn`) separates live typing from committed state; `DOMIsland`/`AppIsland` isolate foreign web content or nested Declare apps (`provides`/`exposes`, `post`/`postToHost`).
 
 ### Context: what `WordChip` is in `bram-studio`
@@ -104,7 +104,7 @@ warm: Color = tomato,
 fill = { v < 50 ? cool : warm }
 ```
 
-`warm` highlights the sharpest break between **runtime trackers** (MobX, Solid, Vue, Signals) and **Declare's compiler**:
+`warm` highlights the sharpest break between **runtime trackers** ([MobX](https://mobx.js.org/), [Solid](https://www.solidjs.com/), [Vue](https://vuejs.org/), [Signals](https://github.com/tc39/proposal-signals)) and **Declare's compiler**:
 
 - While `v` is `30`, `v < 50` is true, so at runtime JavaScript never executes `: warm`. A runtime tracker subscribes only to `v` and `cool`, then dynamically tears down and rewires subscriptions if `v` later crosses `50`.
 - **Declare's compiler** reads the syntax tree ahead of time and wires **every potential dependency**: `v`, `cool`, *and* `warm`.
@@ -149,7 +149,7 @@ When `node declare/build.mjs` runs `declarec`'s `buildProduction`:
 **Is it fair to say XMLUI hides React and CSS while Declare gets rid of them completely?**
 **Yes** — 100% true for React, 100% true for CSS as a programming and layout model, with one important paint-backend nuance on the web — and one genuine engineering risk around text measurement.
 
-- **XMLUI hides React and CSS — and stacks layers on top of them.** Under `.xmlui` sits React (VDOM reconciliation, `useMemo`, un-memoized `Items` passing fresh `renderChild` closures), browser CSS layout/theming, *and* XMLUI's own async expression interpreter (`p2`/`h2`) plus copy-on-write `Proxy` state wrapper (`uAt`). When data scales, you pay all four layers.
+- **XMLUI hides React and CSS — and stacks layers on top of them.** Under `.xmlui` sits React (VDOM reconciliation, `useMemo`, un-memoized `Items` passing fresh `renderChild` closures), browser CSS layout/theming, *and* XMLUI's own async expression interpreter (`p2`/`h2`) plus copy-on-write [`Proxy`](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Proxy) state wrapper (`uAt`). When data scales, you pay all four layers.
 - **Declare eliminates React 100%** (no VDOM, no reconciliation, no hooks, no component re-render passes) and **eliminates CSS as a language and layout engine 100%** (`docs/declare.md`):
 
 | CSS / Web mechanism | Status in Declare | Declare's replacement |
@@ -164,12 +164,12 @@ When `node declare/build.mjs` runs `declarec`'s `buildProduction`:
 
 ### The DOM backend nuance — and why CSS *has* to not matter
 
-`bram-studio` builds with `render: "dom"` (`declare/build.mjs:78`). In that mode, Declare still creates DOM nodes (`div`, `span`, `canvas`, ARIA attributes) and stamps computed inline `element.style.*` properties (`position`, `left`, `top`, `width`, `height`, `transform`, `overflow`, `background`, `pointerEvents`, `zIndex`). *(Plus two lines of `<style>` in `declare/index.html` for the pre-boot loading banner.)*
+`bram-studio` builds with `render: "dom"` (`declare/build.mjs:78`). In that mode, Declare still creates DOM nodes (`div`, `span`, `canvas`, [ARIA](https://developer.mozilla.org/en-US/docs/Web/Accessibility/ARIA) attributes) and stamps computed inline `element.style.*` properties (`position`, `left`, `top`, `width`, `height`, `transform`, `overflow`, `background`, `pointerEvents`, `zIndex`). *(Plus two lines of `<style>` in `declare/index.html` for the pre-boot loading banner.)*
 
 Crucially, **that is a dumb compositor/paint backend, not CSS layout.** The browser is not computing flexbox, resolving selectors, or cascading stylesheets — Declare's WASM kernel has already solved every view's exact `(x, y, width, height)` and writes those coordinates to DOM nodes purely to borrow crisp text rendering, native scrolling, `<video>`/`<audio>`, and screen-reader accessibility.
 
-And on Declare's **Canvas 2D, experimental WebGPU, and native macOS renderers**, even that DOM/inline-style layer disappears completely — **which means CSS *has* to not matter.** Because one `.declare` program is designed to run unchanged across DOM, Canvas, WebGPU, and native hosts:
-- CSS *cannot* be part of the programming contract. Any app relying on CSS cascade, flexbox, media queries, `<mark>` background painting, `::selection`, or `getComputedStyle` would immediately break on every non-DOM renderer.
+And on Declare's **Canvas 2D, experimental [WebGPU](https://www.w3.org/TR/webgpu/), and native macOS renderers**, even that DOM/inline-style layer disappears completely — **which means CSS *has* to not matter.** Because one `.declare` program is designed to run unchanged across DOM, Canvas, WebGPU, and native hosts:
+- CSS *cannot* be part of the programming contract. Any app relying on CSS cascade, flexbox, media queries, [`<mark>`](https://developer.mozilla.org/en-US/docs/Web/HTML/Element/mark) background painting, `::selection`, or `getComputedStyle` would immediately break on every non-DOM renderer.
 - Every geometric and visual rule must be solvable inside Declare's own engine (enforcing the *one-geometry rule*: painting, hit-testing, and layout all read the same transformed box).
 
 ### Reality check: Declare's Canvas/JS text wrapper and metrics cache
@@ -178,14 +178,14 @@ Moving text measurement out of the browser's layout engine *does* sound sketchy 
 
 - **Why Declare has to do it:** Before Declare can place paragraph #2 underneath paragraph #1 in a `SimpleLayout`, its layout kernel must know *how many lines tall* paragraph #1 will be at width `W`. Asking the browser DOM (`offsetHeight` / `getBoundingClientRect`) would force synchronous CSS reflows mid-layout and does not exist at all on Canvas 2D, WebGPU, or headless builds.
 - **How it works, step by step (`declare/dist/app.js`):**
-  1. **Measure widths offscreen (`Canvas 2D measureText`):** Declare keeps one hidden `<canvas>` in memory, sets `ctx.font` to the `Text` view's font string, and calls `ctx.measureText(piece).width` to measure glyph runs without touching the DOM.
-  2. **Cache with font invalidation:** Widths and wrapped line arrays live in a 50,000-entry `Map` cache; when a web font finishes loading, `document.fonts` fires `loadingdone`, which clears the cache so text re-measures with the real face.
-  3. **Find break points (`Intl.Segmenter`):** English breaks mostly on spaces and hyphens, while CJK and Thai have no word spaces. Rather than shipping Unicode line-break tables, Declare delegates to the browser's built-in `Intl.Segmenter` (`granularity: "grapheme"` for CJK clusters plus basic punctuation checks, `"word"` for Thai boundaries).
+  1. **Measure widths offscreen ([`CanvasRenderingContext2D.measureText()`](https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D/measureText)):** Declare keeps one hidden `<canvas>` in memory, sets `ctx.font` to the `Text` view's font string, and calls `ctx.measureText(piece).width` to measure glyph runs without touching the DOM.
+  2. **Cache with font invalidation:** Widths and wrapped line arrays live in a 50,000-entry `Map` cache; when a web font finishes loading, `document.fonts` fires [`loadingdone`](https://developer.mozilla.org/en-US/docs/Web/API/FontFaceSet/loadingdone_event), which clears the cache so text re-measures with the real face.
+  3. **Find break points ([`Intl.Segmenter`](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Intl/Segmenter)):** English breaks mostly on spaces and hyphens, while [CJK](https://en.wikipedia.org/wiki/CJK_characters) and [Thai](https://en.wikipedia.org/wiki/Thai_script) have no word spaces. Rather than shipping Unicode line-break tables, Declare delegates to the browser's built-in `Intl.Segmenter` (`granularity: "grapheme"` for CJK clusters plus basic punctuation checks, `"word"` for Thai boundaries).
   4. **Pack lines greedily + `maxLines` ellipsis:** It walks segments left-to-right, starting a new line whenever `measureText(line + chunk).width > boxWidth`, giving the exact line count and height (and trimming the final line with `"…"` when `maxLines` clamps it).
-  5. **Paint on `render: "dom"` (`white-space: pre-wrap`):** On Canvas/WebGPU, Declare draws each computed line directly with `ctx.fillText()`. On `render: "dom"`, it passes the string into a DOM element sized to that computed box with `white-space: pre-wrap` so the browser paints crisp native glyphs.
-- **Where the real risk lives:** Re-implementing Unicode line-breaking (UAX #14) outside HarfBuzz/browser layout is famously subtle:
+  5. **Paint on `render: "dom"` ([`white-space: pre-wrap`](https://developer.mozilla.org/en-US/docs/Web/CSS/white-space)):** On Canvas/WebGPU, Declare draws each computed line directly with `ctx.fillText()`. On `render: "dom"`, it passes the string into a DOM element sized to that computed box with `white-space: pre-wrap` so the browser paints crisp native glyphs.
+- **Where the real risk lives:** Re-implementing Unicode line-breaking ([UAX #14](https://unicode.org/reports/tr14/)) outside [HarfBuzz](https://harfbuzz.github.io/)/browser layout is famously subtle:
   1. **Canvas vs. DOM subpixel drift:** `CanvasRenderingContext2D.measureText()` can occasionally differ by fractions of a pixel from the DOM's font shaping/kerning/ligatures, meaning DOM `pre-wrap` can wrap a borderline line one word earlier or later than the Canvas measurer predicted — causing a 1-line clip or gap.
-  2. **Complex scripts:** Greedy space-splitting + basic CJK/Thai `Intl.Segmenter` covers English/Latin UI copy well (and works cleanly for `bram-studio`), but falls well short of full browser BiDi/Arabic/Indic shaping and subtle typographic line-breaking rules.
+  2. **Complex scripts:** Greedy space-splitting + basic CJK/Thai `Intl.Segmenter` covers English/Latin UI copy well (and works cleanly for `bram-studio`), but falls well short of full browser [BiDi](https://unicode.org/reports/tr9/)/[Arabic](https://en.wikipedia.org/wiki/Arabic_script)/[Indic](https://en.wikipedia.org/wiki/Brahmic_scripts) shaping and subtle typographic line-breaking rules.
 
 In short: it is a pragmatic, fast engineering trade-off (and leans on `Intl.Segmenter` rather than naive string slicing), **not** magic — and it is one of the real long-tail risks of owning layout outside the browser engine.
 
@@ -206,7 +206,7 @@ That same invariant ("CSS must not matter because DOM is only one renderer") exp
 - **Contrast with `FinalTranscript`:** On `declare/final/app.declare`, every word is already a `WordChip` view (`class WordChip extends RowChip`). Because a `View` *does* have `fill` and `cornerRadius`, Final transcript paints background chips behind matched words — at the cost of one view per visible word (which is why virtualization is essential there).
 
 ### Word-range selection: custom chip logic instead of browser text selection
-- **In XMLUI:** Because words are DOM elements in a flow, users drag across them with native browser text selection (`window.getSelection()`), and `Podcast.xmlui` reads the selected range back from the browser (which still hit XMLUI gaps — e.g. `xmlui-org/xmlui#3959` for caret/selection events and a missing `clearTextSelection()` API).
+- **In XMLUI:** Because words are DOM elements in a flow, users drag across them with native browser text selection ([`window.getSelection()`](https://developer.mozilla.org/en-US/docs/Web/API/Window/getSelection)), and `Podcast.xmlui` reads the selected range back from the browser (which still hit XMLUI gaps — e.g. [`xmlui-org/xmlui#3959`](https://github.com/xmlui-org/xmlui/issues/3959) for caret/selection events and a missing `clearTextSelection()` API).
 - **In Declare:** There is no cross-view browser DOM selection model. Both `FinalTranscript` (`declare/final/app.declare:496–600, 829–834`) and Workspace Samples mode (`declare/workspace/app.declare:441–455`) implement word-range selection explicitly on `WordChip extends Control`:
   - **Click** starts a stretch at `wid` (giving keyboard-first selection, unlike XMLUI's drag/double-click-only selection).
   - **Shift-click** extends the range from anchor to clicked word; **double-click** (Samples mode) picks one word.
@@ -231,14 +231,14 @@ Just as important as the latency numbers, Declare eliminated **two entire classe
 ### 1. Eliminated `index.html` escape hatches around XMLUI's interpreter and DOM
 - **`window.studioProvRows` (`index.html:219–245`):** Binary-searching 160 turns for 69 provisional notes inside XMLUI's async interpreter over proxied state hit XMLUI's **30-second handler timeout** (44–62 one-second freezes per delete). Hoisting it to plain JS in `index.html` cut the search itself to `0.1 ms` — yet merely passing `(ft.value && ft.value.turns) || []` into it *still* cost `~750–800 ms` per note edit because XMLUI's async promise-unwrapper (`p2`) walked and awaited all 160 turns and 15,900 word objects through `Proxy` traps before calling the function.
 - **`window.studioFindPlan` and `window.studioFindWordMarks` (`index.html:169–271`):** Counting matches and mapping phrase hits across virtualized rows had to be moved into `index.html` with ad-hoc `window["__studioFind_" + cacheId]` memo slots to keep XMLUI's interpreter from re-walking thousands of proxied records per render pass.
-- **`window.studioMarkCard` and `window.studioPlaceCard` (`index.html:302–356`):** Toggling Samples mode changed card heights and jumped the list; waiting on `xmlui-org/xmlui#3961` (`List` row alignment API), `index.html` had to query `[data-automation-id*="para-card-"]`, walk ancestors via `getComputedStyle(p).overflowY`, measure `getBoundingClientRect()`, and repeatedly patch `scrollTop` inside `onVisibleRangeDidChange`.
+- **`window.studioMarkCard` and `window.studioPlaceCard` (`index.html:302–356`):** Toggling Samples mode changed card heights and jumped the list; waiting on [`xmlui-org/xmlui#3961`](https://github.com/xmlui-org/xmlui/issues/3961) (`List` row alignment API), `index.html` had to query `[data-automation-id*="para-card-"]`, walk ancestors via `getComputedStyle(p).overflowY`, measure `getBoundingClientRect()`, and repeatedly patch `scrollTop` inside `onVisibleRangeDidChange`.
 
 In Declare, `findCounts`, `findAt`, binary search over placed notes, and word-mark derivation are ordinary TypeScript inside the `.declare` files compiled to native V8 JS, and row landing uses first-class `Table.showRow` / `scrollIntoView` / `afterSettle`.
 
 ### 2. Eliminated manual component-isolation firewalls for React re-renders
-Because XMLUI re-evaluates bindings across a scope and reconciles React subtrees — tracked upstream in **`xmlui-org/xmlui#3941`** (read-scoped rendering / eliminating unnecessary container redraws, tested across four candidate builds in `bram-studio` alongside render-trace **`xmlui-org/xmlui#3942`**) and documented as XMLUI's own workaround pattern [`confine-a-hot-input-to-its-own-component`](https://www.xmlui.org/docs/howto/confine-a-hot-input-to-its-own-component) (cited in 8 separate components in `bram-studio`) — the XMLUI app had to carve artificial component walls purely to contain re-renders:
+Because XMLUI re-evaluates bindings across a scope and reconciles React subtrees — tracked upstream in **[`xmlui-org/xmlui#3941`](https://github.com/xmlui-org/xmlui/issues/3941)** (read-scoped rendering / eliminating unnecessary container redraws, tested across four candidate builds in `bram-studio` alongside render-trace **[`xmlui-org/xmlui#3942`](https://github.com/xmlui-org/xmlui/issues/3942)**) and documented as XMLUI's own workaround pattern [`confine-a-hot-input-to-its-own-component`](https://www.xmlui.org/docs/howto/confine-a-hot-input-to-its-own-component) (cited in 8 separate components in `bram-studio`) — the XMLUI app had to carve artificial component walls purely to contain re-renders:
 
-- **`components/SceneEditor.xmlui` (lines 1–20):** Split out of `Main.xmlui` because at App scope every select, add, move, or text commit re-ran all 54 App variables' bindings and spent **1.2–2.8 s** re-rendering. `CutTab`, `PauseTab`, `NarrateTab`, and `UndoTab` were further split and driven via imperative methods (`cutTab.setBusy(b)`, `annotTab.refresh()`) so edits wouldn't re-render sibling tabs (while also avoiding `xmlui-org/xmlui#3940` component-variable scoping bugs inside `Items` rows).
+- **`components/SceneEditor.xmlui` (lines 1–20):** Split out of `Main.xmlui` because at App scope every select, add, move, or text commit re-ran all 54 App variables' bindings and spent **1.2–2.8 s** re-rendering. `CutTab`, `PauseTab`, `NarrateTab`, and `UndoTab` were further split and driven via imperative methods (`cutTab.setBusy(b)`, `annotTab.refresh()`) so edits wouldn't re-render sibling tabs (while also avoiding [`xmlui-org/xmlui#3940`](https://github.com/xmlui-org/xmlui/issues/3940) component-variable scoping bugs inside `Items` rows).
 - **`components/AnnotationCanvas.xmlui` (lines 1–24):** Split out of `SceneEditor` because every pointer drag move cost `~200 ms`, every 40 ms playback tick cost `~220 ms`, and every sprite reply cost `225–920 ms` when the parent re-rendered. Even `<Video>` had to be passed via `<Slot />` just to isolate `setTime(t)` updates.
 
 In Declare, there is no component re-render cycle to fence off: updating `app.head` at 60 Hz or dragging a handle marks only the exact cells that depend on it. You create classes for modularity and reuse, never as reconciliation firewalls.
