@@ -141,7 +141,10 @@ SPRITE_WHERE = {}  # recording sprite tag -> where it goes (0-1 picture box)
 def probe(path, entries, stream=None):
     args = ["ffprobe", "-v", "error", *(["-select_streams", stream] if stream else []),
             "-show_entries", entries, "-of", "csv=p=0", path]
-    return subprocess.run(args, capture_output=True, text=True).stdout.strip()
+    # A stream with side data (an iPhone video's rotation, say) ends each
+    # csv line with an empty field ("1080,1920,"): drop it.
+    out = subprocess.run(args, capture_output=True, text=True).stdout
+    return "\n".join(line.rstrip(",") for line in out.strip().splitlines())
 
 
 # The take editor's audio strip: a take's sound level in LEVEL_BINS equal
@@ -199,7 +202,7 @@ def apply_scene(take_id):
         was = file_stat(os.path.join(ROOT, row[0])) if row else None
     except OSError:
         was = None
-    r = subprocess.run(["python3", os.path.join(HERE, "overlay.py"), "render", str(take_id)],
+    r = subprocess.run([sys.executable, os.path.join(HERE, "overlay.py"), "render", str(take_id)],
                        cwd=HERE, capture_output=True, text=True)
     if r.returncode:
         return False, (r.stderr.strip().splitlines() or ["render failed"])[-1]
@@ -7336,7 +7339,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as fh:
             json.dump(item, fh)
         try:
-            r = subprocess.run(["python3", os.path.join(HERE, "overlay.py"), "preview", str(take_id), fh.name, out],
+            r = subprocess.run([sys.executable, os.path.join(HERE, "overlay.py"), "preview", str(take_id), fh.name, out],
                                cwd=HERE, capture_output=True, text=True)
         finally:
             os.remove(fh.name)
