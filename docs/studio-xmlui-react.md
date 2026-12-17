@@ -6,7 +6,7 @@
 
 ## 1. The Core Insight: Declare Compiles Your UI into a Spreadsheet
 
-The fastest way to understand Declare — and why it performs 10×–30× faster than [XMLUI](https://www.xmlui.org/) on `bram-studio`'s 15,900-word transcripts — is to stop thinking about web frameworks and think about **how Excel actually works**:
+The fastest way to understand [Declare](https://davidtemkin.github.io/declarelang/) — and why it performs 10×–30× faster than [XMLUI](https://www.xmlui.org/) on `bram-studio`'s 15,900-word transcripts — is to stop thinking about web frameworks and think about **how Excel actually works**:
 
 - When you enter `=IF(A1<50, B1, C1)` in a spreadsheet, the sheet does not re-evaluate every cell in the workbook on every keystroke, nor does it ask you to write an `onA1Changed` event handler.
 - It parses the formula **once at entry time**, builds a static **dependency graph (calc chain)** between cells, and when `A1` changes, it marks `A1` dirty and recalculates **only the downstream cells** in topological order. If a recalculated cell lands on the same value it already held, propagation stops.
