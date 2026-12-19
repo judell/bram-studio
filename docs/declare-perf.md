@@ -20,21 +20,32 @@ Both pages import a precompiled bundle (`declare/dist/`, built by
 `node declare/build.mjs`) whose first line names the sha256 of every source
 file the build read; a page checks that against the sources it fetches and
 imports the bundle only on a match. No compile per visit, no network. The
-bundles in git are built from the fork `~/declarelang` at **`5de9cfc8`**
-(main there, not yet pushed): `33d220f0`'s first-fill fix, `3d8cf5b8`'s "a
+bundles in git are built from **upstream `davidtemkin/declarelang` `main` at
+`c0569818`** (2026-12-19, the derived artifacts after `fcc9ec99`, PR #47
+"Rows share nothing: every row binds its own rules"; `repin-declare-after-47`).
+Nothing fork-only remains in them. Every fix Studio once took from the fork
+`~/declarelang` is upstream: `33d220f0`'s first-fill fix, `3d8cf5b8`'s "a
 layout gives a value back only to its own child", the fix for a landed row's
 chips drawn on top of one another after a long jump (`declare-pin-3d8cf5b8`,
-2026-12-14), `43441ff3`'s "a row's plans are keyed by each view's slot, not
-its template", the fix for sibling views made from one template in a
+2026-12-14), and `43441ff3`'s "a row's plans are keyed by each view's slot,
+not its template", the fix for sibling views made from one template in a
 replicated row all showing the first one's value, met by Studio in a row of
-buttons (`declare-pin-af28d809`, 2026-12-15; `af28d809` is its derived
-artifacts), and `5de9cfc8`'s "Reset media readiness when the source changes",
-clearing `loaded` on the HTML element path as well as the in-memory path so
+buttons (`declare-pin-af28d809`, 2026-12-15), all by PR #44 at `6f91ddd4`;
+then `5de9cfc8`'s "Reset media readiness when the source changes", clearing
+`loaded` on the HTML element path as well as the in-memory path so
 identical-duration clip reloads re-arm playback (`judell/declarelang#1`,
-`declare-pin-5de9cfc8`, 2026-12-15). A rebuild needs the fork at that commit;
-the checked-in Final
-suite fails on the pin before `3d8cf5b8` (every built row's chips must have
-distinct frames, `8dd3ccb`).
+`declare-pin-5de9cfc8`, 2026-12-15), and `Table.showRow` finding its row in a
+virtualized list, both by PR #46 (`5bfdac49`). Between those pins the bundles
+were rebuilt once from the fork's rebased `studio-fixes` at `7a74f77f`
+(`8c955fa`, 2026-12-18), which re-blessed the Final suite's pictures for the
+new engine's drawing of the ⓘ icon and the note dialog's scrim. A rebuild
+needs a Declare checkout at the pinned commit (`DECLARE_HOME`, default
+`../declarelang` beside the repo); the checked-in Final suite fails on the
+pin before `3d8cf5b8` (every built row's chips must have distinct frames,
+`8dd3ccb`). On `c0569818` (2026-12-19): `node declare/build.test.mjs` passes;
+the Workspace suite (123 assertions), the Final suite (92, pictures matching
+the blessed baselines) and the listen suite (67) are clean through
+`declare-verify` from that checkout.
 
 ## Measurements
 
@@ -95,8 +106,9 @@ story"): each interaction measured in the XMLUI page, in Declare with every
 chip live, and in Declare virtualized, all on the Volts project (160 turns,
 15,900 words, 69 notes) and the fork at `33d220f0` (Studio has since moved
 to `3d8cf5b8`, whose fix changes where chips land, not what they cost, then
-to `af28d809`, whose fix keys row plans by slot, and then to `5de9cfc8`,
-which resets `Media.loaded` across source changes).
+to `af28d809`, whose fix keys row plans by slot, then to `5de9cfc8`,
+which resets `Media.loaded` across source changes, and on 2026-12-19 to
+upstream `c0569818`, where every row binds its own rules).
 
 How. Declare: `declare/final/tests/interactions.mjs` under `declare-verify
 --assert` with the page's fixtures, each action in its own `drive.profile`,
