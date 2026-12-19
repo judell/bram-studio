@@ -21,8 +21,12 @@ Both pages import a precompiled bundle (`declare/dist/`, built by
 file the build read; a page checks that against the sources it fetches and
 imports the bundle only on a match. No compile per visit, no network. The
 bundles in git are built from **upstream `davidtemkin/declarelang` `main` at
-`c0569818`** (2026-12-19, the derived artifacts after `fcc9ec99`, PR #47
-"Rows share nothing: every row binds its own rules"; `repin-declare-after-47`).
+`c0569818`** (2026-12-19, the derived artifacts after two commits on upstream
+issue #47, reported by Jon, "Two programs fail as they open since `4880fa5e`":
+`fcc9ec99` "Rows share nothing: every row binds its own rules", which turns
+row sharing off in every build, and `92551068` "Every view binds its own
+rules, and building them costs less than sharing did", which removes row
+sharing from the engine; `repin-declare-after-47`).
 Nothing fork-only remains in them. Every fix Studio once took from the fork
 `~/declarelang` is upstream: `33d220f0`'s first-fill fix, `3d8cf5b8`'s "a
 layout gives a value back only to its own child", the fix for a landed row's
@@ -108,7 +112,8 @@ chip live, and in Declare virtualized, all on the Volts project (160 turns,
 to `3d8cf5b8`, whose fix changes where chips land, not what they cost, then
 to `af28d809`, whose fix keys row plans by slot, then to `5de9cfc8`,
 which resets `Media.loaded` across source changes, and on 2026-12-19 to
-upstream `c0569818`, where every row binds its own rules).
+upstream `c0569818`, after issue #47's two commits, where row sharing is
+gone and every row binds its own rules).
 
 How. Declare: `declare/final/tests/interactions.mjs` under `declare-verify
 --assert` with the page's fixtures, each action in its own `drive.profile`,
