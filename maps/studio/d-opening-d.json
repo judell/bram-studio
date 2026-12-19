@@ -1,0 +1,19 @@
+{
+"diagram": {"id":"d-opening-d","name":"Two editors","createdAt":"2026-12-18T01:59:25.996Z","opensMap":true},
+"waypoints": [
+{"id":"w-1797559165962-pscr","label":"I made a screen recording of a demo that I need edit and annotate","type":"User Need","position":{"x":-226,"y":-415},"diagramId":"d-opening-d","opensDiagramId":null,"description":"Arrives with a screen recording (`.mp4`, `.mov`, `.m4v` on Desktop) and wants a polished narrated movie with callouts."},
+{"id":"w-1797559165963-ppod","label":"I have a podcast (mp3/mp4) that I want to transcribe, edit, annotate, and publish","type":"User Need","position":{"x":275,"y":-398},"diagramId":"d-opening-d","opensDiagramId":null,"description":"Arrives with a recorded conversation (`.mp3` or `.mp4`) and wants text-driven editing, speaker attribution, anchored notes, and versioned exports."},
+{"id":"w-1797559165965-fscr","label":"Screencast editor","type":"Product","position":{"x":-247,"y":-210},"diagramId":"d-opening-d","opensDiagramId":null,"description":"Frontstage screencast editor: capture scenes, narrate over stretches, add live callouts/shapes, and render versioned final video.\n\n**Opens:** `d-screencast`."},
+{"id":"w-1797559165966-fpod","label":"Podcast editor","type":"Product","position":{"x":355,"y":-193},"diagramId":"d-opening-d","opensDiagramId":null,"description":"Frontstage podcast editor: edit audio/video by deleting or fixing transcript words, elide filler tics, sample voices, and export final video + Markdown.\n\n**Opens:** `d-podcast`."},
+{"id":"w-1797618990930-ey8db1","label":"Storyboard with scenes","type":"Feature","position":{"x":-39,"y":-98},"diagramId":"d-opening-d","opensDiagramId":null,"description":"Work in "},
+{"id":"w-1797619828911-ugj7mm","label":"Frame-accurate annotation","type":"Feature","position":{"x":-346,"y":-71},"diagramId":"d-opening-d","opensDiagramId":null}
+],
+"appearances": [],
+"edges": [
+{"id":"e-1797625210404-0rlpyb","source":"w-1797559165962-pscr","target":"w-1797559165965-fscr","sourceHandle":"bottom","targetHandle":"top","label":"motivates"},
+{"id":"e-1797625219354-j7q5l7","source":"w-1797559165963-ppod","target":"w-1797559165966-fpod","sourceHandle":"bottom","targetHandle":"top","label":"motivates"},
+{"id":"e-1797625416503-f4gktk","source":"w-1797559165965-fscr","target":"w-1797618990930-ey8db1","sourceHandle":"bottom-right","targetHandle":"left","handlesDiagramId":"d-opening-d"},
+{"id":"e-1797625430303-9jlj8o","source":"w-1797559165965-fscr","target":"w-1797619828911-ugj7mm","sourceHandle":"bottom","targetHandle":"top"}
+],
+"tours": []
+}
