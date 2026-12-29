@@ -20,11 +20,18 @@ Both pages import a precompiled bundle (`declare/dist/`, built by
 `node declare/build.mjs`) whose first line names the sha256 of every source
 file the build read; a page checks that against the sources it fetches and
 imports the bundle only on a match. No compile per visit, no network. The
-bundles in git are built from **upstream `davidtemkin/declarelang` `main` at
-`eb2b3c58`** (2026-12-22, the derived artifacts after `bfd8d9fd` "Update
-aria-owns reading order when a view's children change", PR #48, the fork's
-last fix, landed upstream; `repin-studio-to-eb2b3c5`). The pin before it was
-`c0569818` (2026-12-19, the derived artifacts after two commits on upstream
+bundles in git are built from **Declare `v0.9.0`** (upstream `d053d3099`,
+2026-12-27, "themes that are classes, motion you can take hold of, and apps
+for the Mac"), read through the fork `~/declarelang`'s `studio-fixes` at
+`ed1442e0a`, whose compiler, runtime and library are the tag's
+(`upgrade-declare-to-v0.9.0`, 2026-12-29: the four programs migrated to
+`@theme` and the role-named tokens, one theme with `appearance` in place of
+`SanFranciscoDark`, `Style` classes for the Find marks, `visible` on the
+dialogs, and the Final pictures re-blessed for v0.9.0's control sizing). The
+pin before it was upstream `main` at `eb2b3c58` (2026-12-22, the derived
+artifacts after `bfd8d9fd` "Update aria-owns reading order when a view's
+children change", PR #48, the fork's last fix, landed upstream;
+`repin-studio-to-eb2b3c5`), and before that `c0569818` (2026-12-19, the derived artifacts after two commits on upstream
 issue #47, reported by Jon, "Two programs fail as they open since `4880fa5e`":
 `fcc9ec99` "Rows share nothing: every row binds its own rules", which turns
 row sharing off in every build, and `92551068` "Every view binds its own
@@ -49,7 +56,7 @@ new engine's drawing of the ⓘ icon and the note dialog's scrim. A rebuild
 needs a Declare checkout at the pinned commit (`DECLARE_HOME`, default
 `../declarelang` beside the repo); the checked-in Final suite fails on the
 pin before `3d8cf5b8` (every built row's chips must have distinct frames,
-`8dd3ccb`). On `eb2b3c58` (2026-12-22), as on `c0569818` before it:
+`8dd3ccb`). On `v0.9.0` (2026-12-29), as on `eb2b3c58` and `c0569818` before it:
 `node declare/build.test.mjs` passes; the Workspace suite (123 assertions),
 the Final suite (92, pictures matching the blessed baselines) and the listen
 suite (67) are clean through `declare-verify` from that checkout.
@@ -117,7 +124,8 @@ to `af28d809`, whose fix keys row plans by slot, then to `5de9cfc8`,
 which resets `Media.loaded` across source changes, on 2026-12-19 to
 upstream `c0569818`, after issue #47's two commits, where row sharing is
 gone and every row binds its own rules, and on 2026-12-22 to upstream
-`eb2b3c58`, after PR #48's reading-order fix).
+`eb2b3c58`, after PR #48's reading-order fix, and on 2026-12-29 to Declare
+`v0.9.0`, the programs migrated to it).
 
 How. Declare: `declare/final/tests/interactions.mjs` under `declare-verify
 --assert` with the page's fixtures, each action in its own `drive.profile`,

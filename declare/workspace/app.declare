@@ -1,4 +1,4 @@
-declareVersion [ "0.8.0" ]
+declareVersion [ "0.9.0" ]
 
 // Studio is a desktop app (macOS-only, #8): the phone checks don't apply.
 
@@ -42,7 +42,7 @@ The plan:
 - **The classes.** `ParaRow` (virtualized `TableRow` with first-click select,
   second-click `TextInput` edit, Find highlighting, Play/Pause/Preparing,
   Replace everywhere, tics/cuts, and `ReadingRow` offers), `CutRow`, `FindBar`,
-  `OutlinedButton`/`GhostButton`, `LinkText`, `InfoIcon`.
+  `OutlinedButton`/`GhostButton`, `LinkText`, `InfoMark`.
 */
 
 include [ "../shell.declare" ]
@@ -183,8 +183,11 @@ script {
 
 // ── Inline text styles for Find matches ─────────────────────────────────────
 
-style FindHit [ textColor = #9A5B00, fontWeight = semibold ]
-style FindActive [ textColor = #1D4ED8, fontWeight = bold, underline = true ]
+// Declare v0.9.0: a run style is a class with an instance in the tree (the App's
+// findHit and findActive), so it reads the app's tone itself; the spans name
+// the class (renderHtml).
+class FindHit extends Style [ textColor = { app.dark ? 0xFBBF24 : 0x9A5B00 }, fontWeight = semibold ]
+class FindActive extends Style [ textColor = { app.dark ? 0x60A5FA : 0x1D4ED8 }, fontWeight = bold, underline = true ]
 
 
 // ── The shape of the data ───────────────────────────────────────────────────
@@ -245,7 +248,7 @@ schema ReplaceResp [ places?: number, paragraphs?: number, replaced?: number, er
 
 // ── Icons ───────────────────────────────────────────────────────────────────
 
-class InfoIcon extends Icon [
+class InfoMark extends Icon [
     draw(d: DrawContext) {
         d.scale(unit, unit)
         d.strokeStyle = ink
@@ -268,13 +271,13 @@ class InfoIcon extends Icon [
 // ── Small controls ──────────────────────────────────────────────────────────
 
 class OutlinedButton extends Button [ height = 28, fontSize = 13,
-    fill = { hovered ? provided("theme").controlHovered : null },
-    stroke = { Stroke(1, provided("theme").line) }
+    fill = { hovered ? @theme.colorControlHovered : null },
+    stroke = { Stroke(1, @theme.colorLine) }
     ]
 
 
 class GhostButton extends Button [ height = 24, fontSize = 13, padH = 8,
-    fill = { hovered ? provided("theme").controlHovered : null },
+    fill = { hovered ? @theme.colorControlHovered : null },
     stroke = null
     ]
 
@@ -285,14 +288,14 @@ class GhostButton extends Button [ height = 24, fontSize = 13, padH = 8,
 // sibling buttons in the same row.
 
 class RowGhost extends Control [ height = 24, padding = [0, 8, 0, 8], cornerRadius = 4,
-    fill = { hovered ? provided("theme").controlHovered : null },
+    fill = { hovered ? @theme.colorControlHovered : null },
     layout: SimpleLayout [ axis = x, align = center ]
     ]
 
 
 class RowOutlined extends Control [ height = 24, padding = [0, 8, 0, 8], cornerRadius = 4,
-    fill = { hovered ? provided("theme").controlHovered : null },
-    stroke = { Stroke(1, provided("theme").line) },
+    fill = { hovered ? @theme.colorControlHovered : null },
+    stroke = { Stroke(1, @theme.colorLine) },
     layout: SimpleLayout [ axis = x, align = center ]
     ]
 
@@ -303,7 +306,7 @@ class LinkText extends Control [ height = 20,
     link = { classroot.href },
     accessibilityLabel = { text },
     TextLabel [ fontSize = 14, wrap = false, text = { classroot.text },
-        textColor = { provided("theme").linkColor }, underline = { classroot.hovered } ]
+        textColor = { @theme.colorLink }, underline = { classroot.hovered } ]
     ]
 
 
@@ -350,7 +353,7 @@ class FindBar [ height = 28,
         ],
     count: Text [ fontSize = 13, wrap = false, numeralWidth = tabular,
         visible = { classroot.showCount },
-        textColor = { provided("theme").textMuted },
+        textColor = { @theme.colorTextMuted },
         text = { classroot.matchCount > 0 ? (classroot.current + 1) + " / " + classroot.matchCount : "No matches" } ]
     ]
 
@@ -381,7 +384,7 @@ class CutRow [ width = 100%, padding = [4, 0, 4, 0],
     display: string = { classroot.cutText + cutReasonSuffix(classroot.cutReason) },
     layout: SimpleLayout [ axis = x, spacing = 8, align = start ],
     Text [ width = 46, fontSize = 12, numeralWidth = tabular, wrap = false,
-        textColor = { provided("theme").textMuted }, text = { classroot.cutDur } ],
+        textColor = { @theme.colorTextMuted }, text = { classroot.cutDur } ],
     Text [ flexes = true, fontSize = 13, wrap = true,
         maxLines = { classroot.expanded ? 0 : 2 },
         text = { classroot.display } ],
@@ -408,18 +411,18 @@ class ReadingRow [ width = 100%,
     rPlayable: boolean = { :playable ?? false },
     rIds: number[] = { :ids ?? [] },
     layout: WrappingLayout [ spacing = 6, rowSpacing = 4, align = center ],
-    Text [ fontSize = 13, textColor = { provided("theme").textMuted }, text = { classroot.rBy + " heard" } ],
+    Text [ fontSize = 13, textColor = { @theme.colorTextMuted }, text = { classroot.rBy + " heard" } ],
     Text [ fontSize = 13, fontWeight = semibold, text = { "“" + classroot.rNow + "”" } ],
-    Text [ fontSize = 13, textColor = { provided("theme").textMuted }, text = { "for “" + classroot.rWas + "”" } ],
+    Text [ fontSize = 13, textColor = { @theme.colorTextMuted }, text = { "for “" + classroot.rWas + "”" } ],
     playBtn: RowGhost [ visible = { classroot.rPlayable },
         press() { app.playReading(classroot.cardPara, :@) },
         TextLabel [ fontSize = 12, fontWeight = semibold, wrap = false, text = "Play" ]
         ],
     noPlayBtn: Control [ visible = { !classroot.rPlayable }, width = 22, height = 22, cornerRadius = 4,
         accessibilityLabel = "Why there's no Play", tooltipLabel = "Why there's no Play",
-        fill = { hovered ? provided("theme").controlHovered : null },
+        fill = { hovered ? @theme.colorControlHovered : null },
         press() { app.openNoPlay(classroot.cardPara, :@) },
-        InfoIcon [ x = center, y = center, iconSize = 14, ink = { provided("theme").textMuted } ]
+        InfoMark [ x = center, y = center, iconSize = 14, ink = { @theme.colorTextMuted } ]
         ],
     useBtn: RowGhost [
         tooltipLabel = { classroot.rIds.length > 0 ? "Change the text to this reading (Undo takes it back)"
@@ -457,7 +460,7 @@ class WordChip extends Control [ height = 24, padding = [0, 3, 0, 3], cornerRadi
     speakerName: string = { classroot.roster.find((r) => r.id == classroot.speaker)?.name ?? "a deleted speaker" },
     accessibilityLabel = { classroot.word },
     tooltipLabel = { classroot.tagged ? "Sample: " + classroot.speakerName : "" },
-    fill = { classroot.inSel ? app.wordSelBg : hovered ? provided("theme").controlHovered : null },
+    fill = { classroot.inSel ? app.wordSelBg : hovered ? @theme.colorControlHovered : null },
     press() { },
     onClick(e: PointerEvent) { app.pickWord(para, wid, e.shift) },
     onDoubleClick() { app.pickWord(para, wid, false) },
@@ -467,7 +470,7 @@ class WordChip extends Control [ height = 24, padding = [0, 3, 0, 3], cornerRadi
     trackChanges = ["hovered"],
     onChange() { if (hovered && app.sampleDrag) app.extendSel(para, wid) },
     TextLabel [ fontSize = 14, wrap = false, text = { classroot.word },
-        underline = { classroot.tagged }, textColor = { provided("theme").text } ]
+        underline = { classroot.tagged }, textColor = { @theme.colorText } ]
     ]
 
 
@@ -482,9 +485,9 @@ class MiniPlayer [ width = 100%, height = 26,
         press() { classroot.sound.playing = !classroot.sound.playing },
         TextLabel [ fontSize = 12, fontWeight = semibold, wrap = false, text = { classroot.sound.playing ? "Pause" : "Play" } ]
         ],
-    Text [ fontSize = 12, numeralWidth = tabular, wrap = false, textColor = { provided("theme").textMuted },
+    Text [ fontSize = 12, numeralWidth = tabular, wrap = false, textColor = { @theme.colorTextMuted },
         text = { stamp(classroot.sound.position) + " / " + stamp(classroot.sound.duration) } ],
-    Text [ fontSize = 12, visible = { classroot.sound.failed }, textColor = { provided("theme").error }, text = "didn’t load" ]
+    Text [ fontSize = 12, visible = { classroot.sound.failed }, textColor = { @theme.colorError }, text = "didn’t load" ]
     ]
 
 
@@ -536,13 +539,13 @@ class SampleRow [ width = 100%, padding = [2, 0, 6, 0],
     sTo: number = { :toId ?? -1 },
     flagCount: number = { (:flags ?? []).length },
     isOpen: boolean = { app.openSample == classroot.sKey },
-    nameInk: Color = { classroot.sColor != "" ? Color.from(classroot.sColor) : provided("theme").textMuted },
+    nameInk: Color = { classroot.sColor != "" ? Color.from(classroot.sColor) : @theme.colorTextMuted },
     layout: SimpleLayout [ axis = y, spacing = 4 ],
     head: View [ width = 100%,
         layout: WrappingLayout [ spacing = 8, rowSpacing = 4, align = center ],
         Text [ visible = { classroot.flagCount > 0 }, fontSize = 13, fontWeight = semibold, textColor = { app.warnInk }, text = "⚠ Undecided" ],
         Text [ fontSize = 13, fontWeight = semibold, textColor = { classroot.nameInk }, text = { classroot.sName } ],
-        Text [ fontSize = 13, textColor = { provided("theme").textMuted }, text = { stamp(classroot.sT0) + " · " + classroot.sSecs + " s" } ],
+        Text [ fontSize = 13, textColor = { @theme.colorTextMuted }, text = { stamp(classroot.sT0) + " · " + classroot.sSecs + " s" } ],
         playBtn: RowGhost [
             press() { app.toggleSample(classroot.sKey) },
             TextLabel [ fontSize = 12, fontWeight = semibold, wrap = false, text = { classroot.isOpen ? "Close" : "Play" } ]
@@ -553,7 +556,7 @@ class SampleRow [ width = 100%, padding = [2, 0, 6, 0],
             TextLabel [ fontSize = 12, fontWeight = semibold, wrap = false, text = "Clear" ]
             ]
         ],
-    Text [ width = 100%, fontSize = 13, textColor = { provided("theme").textMuted }, text = { classroot.sText } ],
+    Text [ width = 100%, fontSize = 13, textColor = { @theme.colorTextMuted }, text = { classroot.sText } ],
     MiniPlayer [ exists = { classroot.isOpen }, src = { app.sampleAudioUrl(classroot.sT0, classroot.sT1) } ],
     flags: View [ width = 100%, visible = { classroot.flagCount > 0 },
         layout: SimpleLayout [ axis = y, spacing = 4 ],
@@ -579,7 +582,7 @@ class SegmentRow extends TableRow [ width = 100%, padding = [0, 0, 8, 0],
     placed: boolean = { app.rawPlace == classroot.segId },
     activeOccHere: number = { app.plan.activeKey == classroot.segId ? app.plan.activeOcc : -1 },
     renderedHtml: string = { highlightHtml(classroot.segText, app.needle, classroot.activeOccHere) },
-    nameInk: Color = { classroot.segColor != "" ? Color.from(classroot.segColor) : provided("theme").textMuted },
+    nameInk: Color = { classroot.segColor != "" ? Color.from(classroot.segColor) : @theme.colorTextMuted },
 
     // Table.showRow() brings this row into being; once here, scroll it to the top.
     landed: boolean = { app.landing != null && app.landing.target == rowIndex },
@@ -608,11 +611,7 @@ class SegmentRow extends TableRow [ width = 100%, padding = [0, 0, 8, 0],
         Text [ width = 120, fontSize = 13, fontWeight = semibold, wrap = false, textColor = { classroot.nameInk },
             text = { classroot.segName != "" ? classroot.segName : "—" } ],
         HTMLText [ flexes = true, fontSize = 14, lineHeight = 1.5,
-            bodyColor = { provided("theme").text },
-            textStyles = { {
-                FindHit: { ...FindHit, textColor: app.dark ? 0xFBBF24 : 0x9A5B00 },
-                FindActive: { ...FindActive, textColor: app.dark ? 0x60A5FA : 0x1D4ED8 }
-                } },
+            bodyColor = { @theme.colorText },
             html = { classroot.renderedHtml } ]
         ]
     ]
@@ -671,7 +670,7 @@ class ParaRow extends TableRow [ width = 100%, padding = [0, 0, 12, 0],
 
     card: View [ width = 100%, padding = 12, cornerRadius = 8,
         fill = { classroot.picked ? app.cardSelectedBg : app.cardBg },
-        stroke = { classroot.isEditing ? Stroke(1, provided("theme").accent) : Stroke(1, Color.from("rgba(0, 0, 0, 0)")) },
+        stroke = { classroot.isEditing ? Stroke(1, @theme.colorAccent) : Stroke(1, Color.from("rgba(0, 0, 0, 0)")) },
         onClick() {
             if (!classroot.picked) app.selectPara(classroot.paraNum, "click")
             },
@@ -689,7 +688,7 @@ class ParaRow extends TableRow [ width = 100%, padding = [0, 0, 12, 0],
                 WordChip [ datapath = :wl[], identityKey = :id, para = { classroot.paraNum },
                     selA = { classroot.selAnchor }, selF = { classroot.selFocus }, roster = { classroot.roster } ],
                 Text [ width = 100%, visible = { classroot.paraText == "" }, fontSize = 14,
-                    textColor = { provided("theme").textMuted }, text = "(all of this paragraph is cut)" ]
+                    textColor = { @theme.colorTextMuted }, text = "(all of this paragraph is cut)" ]
                 ],
 
             // Read view: click 1 selects card; click 2 on already-selected card enters edit mode.
@@ -699,14 +698,10 @@ class ParaRow extends TableRow [ width = 100%, padding = [0, 0, 12, 0],
                     else app.beginEdit(classroot.paraNum, classroot.paraText)
                     },
                 HTMLText [ width = 100%, visible = { classroot.paraText != "" }, fontSize = 14, lineHeight = 1.5,
-                    bodyColor = { provided("theme").text },
-                    textStyles = { {
-                        FindHit: { ...FindHit, textColor: app.dark ? 0xFBBF24 : 0x9A5B00 },
-                        FindActive: { ...FindActive, textColor: app.dark ? 0x60A5FA : 0x1D4ED8 }
-                        } },
+                    bodyColor = { @theme.colorText },
                     html = { classroot.renderedHtml } ],
                 Text [ width = 100%, visible = { classroot.paraText == "" }, fontSize = 14,
-                    textColor = { provided("theme").textMuted }, text = "(all of this paragraph is cut)" ]
+                    textColor = { @theme.colorTextMuted }, text = "(all of this paragraph is cut)" ]
                 ],
 
             // Edit view: mounted only while editing this paragraph.
@@ -714,8 +709,8 @@ class ParaRow extends TableRow [ width = 100%, padding = [0, 0, 12, 0],
                 multiline = true, wrap = true, fontSize = 14, padding = 6,
                 placeholder = "(all of this paragraph is cut)",
                 accessibilityLabel = { "Paragraph " + classroot.paraNum },
-                fill = { provided("theme").background },
-                stroke = { Stroke(1, provided("theme").accent) },
+                fill = { @theme.colorBackground },
+                stroke = { Stroke(1, @theme.colorAccent) },
                 value = { app.editDraft },
                 commit(v: string) { app.editDraft = v },
                 trackChanges = ["selectionStart", "selectionEnd"],
@@ -736,12 +731,12 @@ class ParaRow extends TableRow [ width = 100%, padding = [0, 0, 12, 0],
         // Samples mode, a stretch picked on this card: whose voice it is.
         sampleForRow: View [ width = 100%, visible = { app.tagMode && classroot.hasSel },
             layout: WrappingLayout [ spacing = 6, rowSpacing = 4, align = center ],
-            Text [ fontSize = 13, textColor = { provided("theme").textMuted }, text = "Sample for:" ],
+            Text [ fontSize = 13, textColor = { @theme.colorTextMuted }, text = "Sample for:" ],
             RowOutlined [ datapath = :speakers[], identityKey = :id,
                 press() { app.tagSel(:id ?? -1) },
                 TextLabel [ fontSize = 12, fontWeight = semibold, wrap = false, text = { :name ?? "" } ]
                 ],
-            Text [ fontSize = 13, visible = { classroot.roster.length == 0 }, textColor = { provided("theme").textMuted },
+            Text [ fontSize = 13, visible = { classroot.roster.length == 0 }, textColor = { @theme.colorTextMuted },
                 text = "no speakers yet: add them in Settings › Speakers" ],
             cancelSelBtn: RowGhost [
                 press() { app.cancelSel() },
@@ -765,9 +760,9 @@ class ParaRow extends TableRow [ width = 100%, padding = [0, 0, 12, 0],
                 press() { app.offerReplace(classroot.paraNum, app.selReplaceWord) },
                 TextLabel [ fontSize = 12, fontWeight = semibold, wrap = false, text = "Replace everywhere…" ]
                 ],
-            Text [ fontSize = 12, visible = { !app.tagMode }, textColor = { provided("theme").textMuted },
+            Text [ fontSize = 12, visible = { !app.tagMode }, textColor = { @theme.colorTextMuted },
                 text = { classroot.isEditing ? "Editing · saves when you click outside" : "Click the text to edit" } ],
-            Text [ fontSize = 12, visible = { app.tagMode }, textColor = { provided("theme").textMuted },
+            Text [ fontSize = 12, visible = { app.tagMode }, textColor = { @theme.colorTextMuted },
                 text = "Click a word, Shift-click the last one (or drag across them), to mark a voice ·" ],
             editTextBtn: RowGhost [ visible = { app.tagMode },
                 press() { app.setSamples(false, "card") },
@@ -782,10 +777,10 @@ class ParaRow extends TableRow [ width = 100%, padding = [0, 0, 12, 0],
                 text = { app.rep == null ? "" : "Replace “" + app.rep.before + "” (" + app.rep.places
                     + (app.rep.places == 1 ? " place" : " places") + " in " + app.rep.paragraphs
                     + (app.rep.paragraphs == 1 ? " paragraph" : " paragraphs") + ") with:" } ],
-            Text [ width = 100%, fontSize = 13, textColor = { provided("theme").textMuted },
+            Text [ width = 100%, fontSize = 13, textColor = { @theme.colorTextMuted },
                 visible = { app.rep != null && (app.rep.error ?? "") == "" && app.rep.places == 0 },
                 text = { app.rep == null ? "" : "No kept “" + app.rep.before + "” to replace (cut words are left alone)." } ],
-            Text [ width = 100%, fontSize = 13, textColor = { provided("theme").error },
+            Text [ width = 100%, fontSize = 13, textColor = { @theme.colorError },
                 visible = { app.rep != null && (app.rep.error ?? "") != "" },
                 text = { app.rep?.error ?? "" } ],
             replaceForm: View [ width = 100%, visible = { app.rep != null && (app.rep.error ?? "") == "" && app.rep.places > 0 },
@@ -815,9 +810,9 @@ class ParaRow extends TableRow [ width = 100%, padding = [0, 0, 12, 0],
         // Cuts, tics, and lastCut row.
         metaRow: View [ width = 100%, visible = { classroot.showCutRow },
             layout: WrappingLayout [ spacing = 8, rowSpacing = 4, align = center ],
-            Text [ fontSize = 12, visible = { classroot.cutCount > 0 }, textColor = { provided("theme").textMuted },
+            Text [ fontSize = 12, visible = { classroot.cutCount > 0 }, textColor = { @theme.colorTextMuted },
                 text = { classroot.cutCount + " words cut" } ],
-            Text [ fontSize = 12, visible = { classroot.ticsCutCount > 0 }, textColor = { provided("theme").textMuted },
+            Text [ fontSize = 12, visible = { classroot.ticsCutCount > 0 }, textColor = { @theme.colorTextMuted },
                 text = { "(" + classroot.ticsCutCount + (classroot.ticsCutCount == 1 ? " tic" : " tics") + ")" } ],
             restoreTicsBtn: RowGhost [ visible = { classroot.ticsCutCount > 0 },
                 tooltipLabel = "Put back the fillers and stutters Elide tics cut in this paragraph",
@@ -830,7 +825,7 @@ class ParaRow extends TableRow [ width = 100%, padding = [0, 0, 12, 0],
                 TextLabel [ fontSize = 12, fontWeight = semibold, wrap = false,
                     text = { "Elide " + classroot.ticsKeptCount + (classroot.ticsKeptCount == 1 ? " tic" : " tics") } ]
                 ],
-            Text [ fontSize = 12, visible = { classroot.lastCutObj != null }, textColor = { provided("theme").textMuted },
+            Text [ fontSize = 12, visible = { classroot.lastCutObj != null }, textColor = { @theme.colorTextMuted },
                 text = { classroot.lastCutNote } ],
             leaveAudioBtn: RowOutlined [ visible = { classroot.lastCutObj != null },
                 tooltipLabel = "Whisper's words were wrong, not the audio: take them out of the text and leave the audio as it is",
@@ -853,9 +848,10 @@ class ParaRow extends TableRow [ width = 100%, padding = [0, 0, 12, 0],
 App [ appName = "Bram Studio · Workspace", minWidth = 640,
     tone: string = { shellTone() },
     dark: boolean = { app.tone == "dark" || (app.tone == "" && app.systemDark) },
-    theme = { app.dark ? SanFranciscoDark : SanFrancisco },
-    fill = { provided("theme").background },
-    textColor = { provided("theme").text },
+    theme: SanFrancisco [ appearance = { app.dark ? "dark" : "light" } ],
+    fill = { @theme.colorBackground },
+    textColor = { @theme.colorText },
+    findHit: FindHit [ ], findActive: FindActive [ ],
     fontFamily = { ["-apple-system", "system-ui", "Segoe UI", "Helvetica Neue", "sans-serif"] },
 
     cardBg: Color = { app.dark ? 0x1F2D37 : 0xF3F6F9 },
@@ -1794,9 +1790,9 @@ App [ appName = "Bram Studio · Workspace", minWidth = 640,
     emptyBanner: View [ width = 100%, padding = [16, 24, 0, 24],
         visible = { app.shell.projects.failed || (!app.shell.projects.failed && app.shell.projects.loaded && app.source == "") },
         layout: SimpleLayout [ axis = y, spacing = 6 ],
-        Text [ visible = { app.shell.projects.failed }, textColor = { provided("theme").textMuted },
+        Text [ fontSize = 16, visible = { app.shell.projects.failed }, textColor = { @theme.colorTextMuted },
             text = { "Studio’s server isn’t answering at " + app.api + ". Start it (./start.sh) and reload." } ],
-        Text [ visible = { !app.shell.projects.failed && app.shell.projects.loaded && app.source == "" }, textColor = { provided("theme").textMuted },
+        Text [ fontSize = 16, visible = { !app.shell.projects.failed && app.shell.projects.loaded && app.source == "" }, textColor = { @theme.colorTextMuted },
             text = "No project is open. Choose one from the picker above." ]
         ],
 
@@ -1810,7 +1806,7 @@ App [ appName = "Bram Studio · Workspace", minWidth = 640,
             sourcePick: OutlinedButton [ width = 100%, visible = { app.sources.length > 1 },
                 label = { app.source }, accessibilityLabel = "Recording source", menu = { app.sourceMenu } ],
 
-            transcriptMeta: Text [ width = 100%, fontSize = 13, textColor = { provided("theme").textMuted },
+            transcriptMeta: Text [ width = 100%, fontSize = 13, textColor = { @theme.colorTextMuted },
                 visible = { app.transcriptRow != null },
                 text = { app.transcriptRow == null ? ""
                     : app.transcriptRow.status == "done"
@@ -1819,7 +1815,7 @@ App [ appName = "Bram Studio · Workspace", minWidth = 640,
 
             // Single Video / Audio player with poster and scrubber.
             playerCard: View [ width = 100%, visible = { app.mediaUrl != "" }, cornerRadius = 8, padding = 8,
-                fill = { provided("theme").surface }, stroke = { Stroke(1, provided("theme").line) },
+                fill = { @theme.colorSurface }, stroke = { Stroke(1, @theme.colorLine) },
                 layout: SimpleLayout [ axis = y, spacing = 8 ],
                 posterBox: View [ width = 100%, height = { Math.round(this.width * 9 / 16) },
                     visible = { app.isVideo && !app.player.loaded && app.posterUrl != "" },
@@ -1845,27 +1841,27 @@ App [ appName = "Bram Studio · Workspace", minWidth = 640,
                         onPointerDown(e: PointerEvent) { this.seekFromX(e.x) },
                         onDrag(e: PointerEvent) { this.seekFromX(e.x) },
                         track: View [ y = center, width = 100%, height = 6, cornerRadius = 3,
-                            fill = { provided("theme").line },
-                            bar: View [ height = 100%, cornerRadius = 3, fill = { provided("theme").accent },
+                            fill = { @theme.colorLine },
+                            bar: View [ height = 100%, cornerRadius = 3, fill = { @theme.colorAccent },
                                 width = { app.player.duration > 0 ? parent.width * Math.min(1, Math.max(0, app.player.position / app.player.duration)) : 0 } ]
                             ]
                         ],
                     timeReadout: Text [ fontSize = 12, numeralWidth = tabular, wrap = false,
-                        textColor = { provided("theme").textMuted },
+                        textColor = { @theme.colorTextMuted },
                         text = { stamp(app.player.position) + " / " + stamp(app.player.duration) } ]
                     ],
-                Text [ width = 100%, fontSize = 12, textColor = { provided("theme").error },
+                Text [ width = 100%, fontSize = 12, textColor = { @theme.colorError },
                     visible = { app.player.failed }, text = "The recording didn’t load." ]
                 ],
 
             // Second opinion controls.
             // The Raw transcript's one line under the player.
-            rawHint: Text [ width = 100%, fontSize = 13, visible = { app.raw }, textColor = { provided("theme").textMuted },
+            rawHint: Text [ width = 100%, fontSize = 13, visible = { app.raw }, textColor = { @theme.colorTextMuted },
                 text = "whisper’s segments, with their times: click a time to play from there." ],
 
             opinionSection: View [ width = 100%, visible = { !app.raw && app.transcribed && (app.transcriptRow?.model ?? "") != "" },
                 layout: WrappingLayout [ spacing = 8, rowSpacing = 6, align = center ],
-                opinionText: Text [ fontSize = 13, textColor = { provided("theme").textMuted },
+                opinionText: Text [ fontSize = 13, textColor = { @theme.colorTextMuted },
                     text = { "Transcribed by " + app.transcriptModelClean + (app.hearLine != "" ? " · " + app.hearLine : "") } ],
                 ProgressBar [ width = 64, indeterminate = true, visible = { app.hearNow != null },
                     accessibilityLabel = "Hearing second opinion" ],
@@ -1895,11 +1891,11 @@ App [ appName = "Bram Studio · Workspace", minWidth = 640,
                         onClick() { app.redoText() }
                         ]
                     ],
-                editStats: Text [ width = 100%, fontSize = 13, textColor = { provided("theme").textMuted },
+                editStats: Text [ width = 100%, fontSize = 13, textColor = { @theme.colorTextMuted },
                     text = { app.editLine } ],
-                Text [ width = 100%, fontSize = 13, textColor = { provided("theme").textMuted },
+                Text [ width = 100%, fontSize = 13, textColor = { @theme.colorTextMuted },
                     text = "Each paragraph saves when you click outside it. Undo and Redo work across all paragraphs, newest first." ],
-                undoHint: Text [ width = 100%, fontSize = 13, textColor = { provided("theme").textMuted },
+                undoHint: Text [ width = 100%, fontSize = 13, textColor = { @theme.colorTextMuted },
                     visible = { app.undoRedoLine != "" }, text = { app.undoRedoLine } ]
                 ],
 
@@ -1917,19 +1913,19 @@ App [ appName = "Bram Studio · Workspace", minWidth = 640,
                         ],
                     infoBtn: Control [ width = 22, height = 22, cornerRadius = 4,
                         accessibilityLabel = "About samples", tooltipLabel = "About samples",
-                        fill = { hovered ? provided("theme").controlHovered : null },
+                        fill = { hovered ? @theme.colorControlHovered : null },
                         press() { app.samplesInfoOpen = true },
-                        InfoIcon [ x = center, y = center, iconSize = 14, ink = { provided("theme").textMuted } ]
+                        InfoMark [ x = center, y = center, iconSize = 14, ink = { @theme.colorTextMuted } ]
                         ],
-                    Text [ fontSize = 12, visible = { app.currentPara < 0 && !app.tagMode }, textColor = { provided("theme").textMuted },
+                    Text [ fontSize = 12, visible = { app.currentPara < 0 && !app.tagMode }, textColor = { @theme.colorTextMuted },
                         text = "First click one of the transcript’s paragraphs, on the right." ]
                     ],
                 samplesBody: View [ width = 100%, visible = { app.tagMode },
                     layout: SimpleLayout [ axis = y, spacing = 6 ],
-                    taggedText: Text [ width = 100%, fontSize = 13, textColor = { provided("theme").textMuted }, text = { app.taggedLine } ],
-                    Text [ width = 100%, fontSize = 13, textColor = { provided("theme").textMuted },
+                    taggedText: Text [ width = 100%, fontSize = 13, textColor = { @theme.colorTextMuted }, text = { app.taggedLine } ],
+                    Text [ width = 100%, fontSize = 13, textColor = { @theme.colorTextMuted },
                         text = "Click a word and Shift-click the last one (or drag across them), then pick whose voice it is. Underlined words are samples: hover for whose." ],
-                    Text [ width = 100%, fontSize = 13, visible = { app.samples.loaded && app.stretches.length == 0 }, textColor = { provided("theme").textMuted },
+                    Text [ width = 100%, fontSize = 13, visible = { app.samples.loaded && app.stretches.length == 0 }, textColor = { @theme.colorTextMuted },
                         text = "A few clean stretches per person is enough to start. Keep editing; you can add more any time, for instance where the final transcript gets a speaker wrong." ],
                     samplesDisclosure: Disclosure [ width = 100%, label = { app.sampleSummary }, open <-> app.samplesOpen,
                         samplesItems: View [ width = 100%, datapath = { app.samples.value },
@@ -1967,16 +1963,16 @@ App [ appName = "Bram Studio · Workspace", minWidth = 640,
                 step(d: number) { app.findStep(d) }
                 ],
 
-            preTransMsg: Text [ width = 100%, fontSize = 14, textColor = { provided("theme").textMuted },
+            preTransMsg: Text [ width = 100%, fontSize = 14, textColor = { @theme.colorTextMuted },
                 visible = { !app.raw && app.transcript.loaded && !app.transcribed },
                 text = { app.transProgress != null ? "Transcribing… the text appears here when it’s done."
                     : "Not transcribed yet: click Transcribe, and the text to edit appears here." } ],
 
-            loadingMsg: Text [ width = 100%, fontSize = 14, textColor = { provided("theme").textMuted },
+            loadingMsg: Text [ width = 100%, fontSize = 14, textColor = { @theme.colorTextMuted },
                 visible = { !app.raw && app.transcribed && !app.paras.loaded && !app.paras.failed },
                 text = "Loading paragraphs…" ],
 
-            parasErrorMsg: Text [ width = 100%, fontSize = 14, textColor = { provided("theme").error },
+            parasErrorMsg: Text [ width = 100%, fontSize = 14, textColor = { @theme.colorError },
                 visible = { !app.raw && app.transcribed && app.paras.failed },
                 text = { "Couldn’t load paragraphs (" + app.paras.failure + ")." } ],
 
@@ -1989,10 +1985,10 @@ App [ appName = "Bram Studio · Workspace", minWidth = 640,
                 ],
 
             // The Raw transcript: whisper's segments, virtualized.
-            segLoadingMsg: Text [ width = 100%, fontSize = 14, textColor = { provided("theme").textMuted },
+            segLoadingMsg: Text [ width = 100%, fontSize = 14, textColor = { @theme.colorTextMuted },
                 visible = { app.raw && !app.segments.loaded && !app.segments.failed },
                 text = "Loading the raw transcript…" ],
-            segErrorMsg: Text [ width = 100%, fontSize = 14, textColor = { provided("theme").error },
+            segErrorMsg: Text [ width = 100%, fontSize = 14, textColor = { @theme.colorError },
                 visible = { app.raw && app.segments.failed },
                 text = { "Couldn’t load the raw transcript (" + app.segments.failure + ")." } ],
             // Shown before the segments arrive, so its rows are built into a Table
@@ -2008,7 +2004,7 @@ App [ appName = "Bram Studio · Workspace", minWidth = 640,
 
     // ── About samples (the ⓘ by the switch)
 
-    samplesInfo: Dialog [ shown = { app.samplesInfoOpen },
+    samplesInfo: Dialog [ visible = { app.samplesInfoOpen },
         commit(open: boolean) { app.samplesInfoOpen = open },
         title = "Samples",
         accessibilityLabel = "About samples",
@@ -2036,7 +2032,7 @@ App [ appName = "Bram Studio · Workspace", minWidth = 640,
 
     // ── No-Play Info Dialog (readings outside the paragraph clip)
 
-    noPlayDialog: Dialog [ shown = { app.noPlayData != null },
+    noPlayDialog: Dialog [ visible = { app.noPlayData != null },
         commit(open: boolean) { if (!open) app.noPlayData = null },
         title = "Why this reading has no Play",
         accessibilityLabel = "Why this reading has no Play",
